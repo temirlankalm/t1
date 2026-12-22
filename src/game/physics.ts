@@ -24,8 +24,15 @@ export function createInitialCarState(): CarState {
     driftIntensity: 0,
     gear: 1,
     rpm: 0.14,
+    longG: 0,
+    latG: 0,
+    brakeTemp: 0,
+    shiftFlash: 0,
+    drsOpen: 0,
+    kerbPhase: 0,
     railHitCooldown: 0,
     railHitTimer: 0,
+    railHitSide: 0,
     railHits: 0,
     topSpeedKmh: 0,
     wheelSpin: 0,
@@ -41,13 +48,18 @@ export function createInitialCarState(): CarState {
 export interface PhysicsStepResult {
   finishedLap: boolean;
   railHitIntensity: number; // >0 if hit this step
+  railHitSide: number; // -1 or +1
   crossedSector: number; // 1..4 if crossed this step, else 0
+  gearChanged: number; // +1 upshift, -1 downshift, 0 none
 }
 
 /**
- * Semi-arcade Formula 1 physics in curvilinear circuit coordinates.
- * Lets the player clip red/white apex kerbs, sweep onto the emerald-teal Monaco apron,
- * drift with handbrake, hit 270+ km/h with DRS on bridges/straights, and bounce cleanly off concrete rails.
+ * Authentic Formula 1 ground-effect physics with:
+ * - Speed-squared aerodynamic downforce (massive high-speed stability, trail-braking bite in hairpins)
+ * - Real longitudinal & lateral weight transfer driving 4-corner suspension dive/squat/roll
+ * - Progressive oversteer & smooth counter-steer drift control
+ * - 8-speed seamless-shift F1 gearbox up to 316 km/h (DRS) with shift backfire pulses
+ * - Glowing carbon-ceramic brake disc thermal model & serrated kerb bump oscillation
  */
 export function stepCarPhysics(
   car: CarState,
@@ -57,8 +69,9 @@ export function stepCarPhysics(
 ): PhysicsStepResult {
   const safeDt = Math.min(0.05, Math.max(0.001, dt));
   const sample = sampleTrackAt(track, car.s);
+  const prevSpeed = car.speed;
+  const prevGear = car.gear;
 
-  // Road half-width + 2.6m Monaco emerald apron - car half-width (~1.12m)
   const asphaltHalf = track.roadWidth * 0.5;
   const barrierLimit = asphaltHalf + 1.42;
 
@@ -66,59 +79,63 @@ export function stepCarPhysics(
   car.brake = input.brake;
   car.handbrake = input.handbrake;
 
-  // Responsive F1 steering rack
-  const steerLerp = 1 - Math.exp(-12.5 * safeDt);
-  car.steerAngle += (input.steer - car.steerAngle) * steerLerp;
-
   const speedKmh = Math.abs(car.speed) * 3.6;
+  const speedNorm300 = THREE.MathUtils.clamp(speedKmh / 300, 0, 1);
 
-  // DRS boost on straights / suspension bridges above 170 km/h
-  const isStraight = Math.abs(sample.curvature) < 0.0024 || sample.isBridge;
-  car.drsActive = isStraight && speedKmh > 170 && input.throttle > 0.7 && !input.handbrake;
+  // Speed-sensitive F1 steering rack: razor-quick turn-in at slow/mid speeds, surgical precision at 280+ km/h
+  const steerRate = THREE.MathUtils.lerp(15.5, 9.2, speedNorm300);
+  car.steerAngle += (input.steer - car.steerAngle) * (1 - Math.exp(-steerRate * safeDt));
 
-  // Top speed: ~266 km/h standard, ~285 km/h with DRS
-  const maxSpeedMs = car.drsActive ? 79.2 : 73.9;
-  const maxReverseMs = -18.5;
+  // DRS opens smoothly on straights & suspension bridges above 175 km/h
+  const isStraight = Math.abs(sample.curvature) < 0.0025 || sample.isBridge;
+  car.drsActive = isStraight && speedKmh > 175 && input.throttle > 0.72 && !input.handbrake && input.brake < 0.05;
+  car.drsOpen += ((car.drsActive ? 1 : 0) - car.drsOpen) * (1 - Math.exp(-14 * safeDt));
 
-  // Punchy F1 hybrid torque curve
+  // Top speed: ~290 km/h standard, ~316 km/h with DRS flap open!
+  const maxSpeedMs = car.drsActive ? 87.8 : 80.6;
+  const maxReverseMs = -19.0;
+
+  // F1 hybrid power unit acceleration curve (explosive low-end MGU-K torque + relentless top-end pull)
   let accel = 0;
   if (input.throttle > 0.01) {
     const speedRatio = Math.max(0, car.speed / maxSpeedMs);
-    const enginePush = (38.0 * (1 - Math.pow(speedRatio, 1.5)) + 5.2) * input.throttle;
+    const mguKLaunch = speedKmh < 120 ? 1.18 : 1.0;
+    const enginePush = (42.0 * mguKLaunch * (1 - Math.pow(speedRatio, 1.48)) + 5.6) * input.throttle;
     accel += enginePush;
   }
 
+  // Carbon-ceramic F1 braking enhanced by aerodynamic downforce (up to 5.5G braking at high speed!)
+  const downforceFactor = 1.0 + speedNorm300 * speedNorm300 * 0.65;
   if (input.brake > 0.01) {
     if (car.speed > 1.2) {
-      // Carbon-ceramic F1 braking
-      accel -= 49.0 * input.brake;
+      accel -= 46.0 * downforceFactor * input.brake;
     } else {
-      // Reverse
-      accel -= 14.5 * input.brake;
+      accel -= 15.0 * input.brake;
     }
   }
 
-  // Rolling resistance + aerodynamic downforce drag
-  const aeroDrag = 0.0036 * car.speed * Math.abs(car.speed) + 0.15 * car.speed;
+  // Aerodynamic drag (reduced by 18% when DRS flap opens!)
+  const dragCoeff = car.drsActive ? 0.0027 : 0.0033;
+  const aeroDrag = dragCoeff * car.speed * Math.abs(car.speed) + 0.13 * car.speed;
   accel -= aeroDrag;
 
-  // Slight off-asphalt grass/apron scrub when deep on the emerald runoff
-  const onEmeraldApron = Math.abs(car.lat) > asphaltHalf + 0.35;
-  if (onEmeraldApron && car.speed > 20) {
-    accel -= 3.2;
+  // Emerald runoff apron subtle grip scrub
+  const onEmeraldApron = Math.abs(car.lat) > asphaltHalf + 0.4;
+  if (onEmeraldApron && car.speed > 18) {
+    accel -= 4.2;
   }
 
-  // Drift scrubbing & slip drag
+  // Tire slip & handbrake drift scrub
   const absSlip = Math.abs(car.headingOffset);
   if (input.handbrake && car.speed > 12) {
-    accel -= 11.2;
+    accel -= 12.5;
   } else if (absSlip > 0.14) {
-    accel -= absSlip * 9.0;
+    accel -= absSlip * 8.8;
   }
 
-  // Gravity influence on coastal hills & bridge climbs
+  // Elevation slope gravity feel
   const slope = sample.tangent.y;
-  accel -= slope * 7.5;
+  accel -= slope * 8.2;
 
   car.speed += accel * safeDt;
   car.speed = THREE.MathUtils.clamp(car.speed, maxReverseMs, maxSpeedMs);
@@ -127,72 +144,98 @@ export function stepCarPhysics(
     car.speed = 0;
   }
 
-  // Steering yaw rate
-  const speedNorm = Math.min(1, Math.abs(car.speed) / 13.5);
-  const highSpeedStability = 1.0 - Math.min(0.44, (speedKmh / 280) * 0.44);
-  const driftTurnBoost = input.handbrake && speedKmh > 45 ? 1.52 : 1.0;
+  // Compute longitudinal G-force for suspension dive/squat & camera pull
+  const rawLongG = ((car.speed - prevSpeed) / safeDt) / 9.81;
+  car.longG += (THREE.MathUtils.clamp(rawLongG, -5.5, 4.2) - car.longG) * (1 - Math.exp(-12 * safeDt));
+
+  // Carbon brake disc heat model (glows bright orange-red under hard braking from 140+ km/h!)
+  const brakeHeatIn = input.brake > 0.15 && speedKmh > 55 ? input.brake * (0.45 + speedNorm300 * 1.4) : 0;
+  const brakeCool = 0.55 + speedNorm300 * 0.75;
+  car.brakeTemp = THREE.MathUtils.clamp(car.brakeTemp + (brakeHeatIn * 2.1 - car.brakeTemp * brakeCool) * safeDt, 0, 1);
+
+  // Trail-braking front bite: light braking while turning adds crisp front rotation!
+  const trailBrakeBite = input.brake > 0.1 && car.speed > 14 ? 1.18 : 1.0;
+  const speedNormLow = Math.min(1, Math.abs(car.speed) / 12.5);
+  const highSpeedStability = 1.0 - Math.min(0.44, speedNorm300 * 0.44);
+  const driftTurnBoost = input.handbrake && speedKmh > 45 ? 1.56 : 1.0;
   const dirSign = car.speed >= -0.1 ? 1 : -1;
 
-  const yawRate = car.steerAngle * 2.25 * speedNorm * highSpeedStability * driftTurnBoost * dirSign;
+  const yawRate =
+    car.steerAngle * 2.32 * speedNormLow * highSpeedStability * driftTurnBoost * trailBrakeBite * dirSign;
 
   const forwardVel = car.speed * Math.cos(car.headingOffset);
   const ds = forwardVel * safeDt;
   const trackTurnDelta = sample.curvature * ds;
 
+  // Update chassis heading relative to track tangent
   car.headingOffset += yawRate * safeDt - trackTurnDelta;
 
-  // Natural aero self-centering alignment torque
-  const gripFactor = input.handbrake ? 1.25 : 3.6;
+  // Aero & caster self-aligning torque (smooth counter-steer recovery when releasing steering)
+  const aeroAlign = (input.handbrake ? 1.1 : 3.4) * (0.85 + downforceFactor * 0.35);
   if (Math.abs(input.steer) < 0.05 && Math.abs(car.speed) > 4) {
-    car.headingOffset *= Math.exp(-gripFactor * 0.45 * safeDt);
+    car.headingOffset *= Math.exp(-aeroAlign * 0.48 * safeDt);
   }
-  car.headingOffset = THREE.MathUtils.clamp(car.headingOffset, -1.15, 1.15);
+  car.headingOffset = THREE.MathUtils.clamp(car.headingOffset, -1.18, 1.18);
 
-  // Lateral velocity + subtle cornering centrifugal load
-  const centrifugal = car.speed * car.speed * -sample.curvature * (input.handbrake ? 0.21 : 0.08);
+  // Lateral grip scaled by ground-effect downforce
+  const centrifugal = car.speed * car.speed * -sample.curvature * (input.handbrake ? 0.23 : 0.072 / downforceFactor);
   const targetLatVel = car.speed * Math.sin(car.headingOffset) + centrifugal;
-  const latGrip = input.handbrake ? 4.3 : 12.0;
+  const latGrip = (input.handbrake ? 3.9 : 11.8) * (0.88 + speedNorm300 * 0.35);
   car.latVel += (targetLatVel - car.latVel) * (1 - Math.exp(-latGrip * safeDt));
 
   car.lat += car.latVel * safeDt;
 
-  // Raised red/white apex kerb rumble detection (matches kerb geometry at asphaltHalf - 0.25 .. + 1.15)
+  // Lateral G-force readout for chassis roll, camera corner swing & helmet lean
+  const targetLatG = THREE.MathUtils.clamp(
+    (car.steerAngle * 2.8 + car.headingOffset * 1.9) * Math.min(1.3, speedKmh / 145),
+    -4.5,
+    4.5
+  );
+  car.latG += (targetLatG - car.latG) * (1 - Math.exp(-10 * safeDt));
+
+  // Raised red/white apex kerb detection & suspension rumble phase
   const absLat = Math.abs(car.lat);
   car.onKerb =
     absLat > asphaltHalf - 0.85 &&
-    absLat < asphaltHalf + 1.15 &&
+    absLat < asphaltHalf + 1.18 &&
     Math.abs(sample.curvature) > 0.0018;
+  if (car.onKerb && speedKmh > 25) {
+    car.kerbPhase += safeDt * (24 + speedKmh * 0.25);
+  }
 
   // Drift state
-  const lateralLoad = Math.abs(car.steerAngle) * (speedKmh / 160) + (input.handbrake ? 0.65 : 0);
+  const lateralLoad = Math.abs(car.steerAngle) * (speedKmh / 155) + (input.handbrake ? 0.68 : 0);
   car.drifting =
     speedKmh > 42 &&
-    (input.handbrake || (Math.abs(car.headingOffset) > 0.17 && lateralLoad > 0.65));
+    (input.handbrake || (Math.abs(car.headingOffset) > 0.16 && lateralLoad > 0.62));
   const targetDrift = car.drifting
-    ? Math.min(1, (input.handbrake ? 0.68 : 0.26) + Math.abs(car.headingOffset) * 1.45)
+    ? Math.min(1, (input.handbrake ? 0.72 : 0.26) + Math.abs(car.headingOffset) * 1.48)
     : 0;
   car.driftIntensity += (targetDrift - car.driftIntensity) * (1 - Math.exp(-10 * safeDt));
 
-  // Monaco Concrete Barrier Collision Detection
+  // Monaco Concrete Barrier Collision Detection + Sparks
   let railHitIntensity = 0;
+  let railHitSide = 0;
   if (car.railHitCooldown > 0) car.railHitCooldown = Math.max(0, car.railHitCooldown - safeDt);
   if (car.railHitTimer > 0) car.railHitTimer = Math.max(0, car.railHitTimer - safeDt);
 
   if (Math.abs(car.lat) > barrierLimit) {
     const sign = Math.sign(car.lat);
     car.lat = sign * barrierLimit;
+    railHitSide = sign;
+    car.railHitSide = sign;
 
     const impactSpeed =
       Math.abs(car.latVel) + Math.abs(car.speed) * Math.abs(Math.sin(car.headingOffset));
-    car.latVel = -sign * Math.min(4.6, Math.abs(car.latVel) * 0.35 + 1.45);
-    car.headingOffset *= 0.36;
-    car.speed *= 0.84;
+    car.latVel = -sign * Math.min(4.8, Math.abs(car.latVel) * 0.35 + 1.5);
+    car.headingOffset *= 0.34;
+    car.speed *= 0.85;
 
-    if (car.railHitCooldown <= 0 && speedKmh > 24) {
-      railHitIntensity = THREE.MathUtils.clamp(impactSpeed / 18, 0.3, 1.0);
+    if (car.railHitCooldown <= 0 && speedKmh > 22) {
+      railHitIntensity = THREE.MathUtils.clamp(impactSpeed / 18, 0.32, 1.0);
       car.railHits += 1;
-      car.railHitCooldown = 0.55;
-      car.railHitTimer = 1.2;
+      car.railHitCooldown = 0.5;
+      car.railHitTimer = 1.15;
     }
   }
 
@@ -205,7 +248,7 @@ export function stepCarPhysics(
     if (car.speed < 0) car.speed = 0;
   }
 
-  // Lap timer & quarterly sector splits (Q1..Q4)
+  // Lap timer & quarterly splits
   car.lapTimeMs += safeDt * 1000;
   car.lapProgress = THREE.MathUtils.clamp(car.s / track.totalLength, 0, 1);
 
@@ -231,25 +274,32 @@ export function stepCarPhysics(
   if (newSpeedKmh > car.topSpeedKmh) car.topSpeedKmh = newSpeedKmh;
   car.wheelSpin += (car.speed / 0.37) * safeDt;
 
-  // 7-speed F1 seamless-shift gearbox & RPM
+  // 8-speed F1 seamless-shift gearbox & RPM
+  let gearChanged = 0;
   if (car.speed < -0.4) {
     car.gear = 0;
-    car.rpm = THREE.MathUtils.clamp(0.2 + (Math.abs(car.speed) / 18) * 0.65, 0.15, 0.9);
+    car.rpm = THREE.MathUtils.clamp(0.2 + (Math.abs(car.speed) / 19) * 0.65, 0.15, 0.9);
   } else {
-    const thresholds = [0, 58, 98, 138, 178, 218, 254, 295];
+    const thresholds = [0, 62, 104, 146, 186, 224, 260, 290, 326];
     let gear = 1;
-    for (let g = 1; g <= 7; g++) {
+    for (let g = 1; g <= 8; g++) {
       if (newSpeedKmh >= thresholds[g - 1]) gear = g;
     }
     car.gear = gear;
+    if (prevGear > 0 && gear !== prevGear && newSpeedKmh > 40) {
+      gearChanged = gear > prevGear ? 1 : -1;
+      car.shiftFlash = 1.0;
+    }
     const gMin = thresholds[gear - 1];
     const gMax = thresholds[gear];
     const inGear = THREE.MathUtils.clamp((newSpeedKmh - gMin) / Math.max(1, gMax - gMin), 0, 1);
-    const targetRpm = gear === 1 ? 0.16 + inGear * 0.82 : 0.45 + inGear * 0.53;
-    car.rpm += (targetRpm - car.rpm) * (1 - Math.exp(-16 * safeDt));
+    const targetRpm = gear === 1 ? 0.15 + inGear * 0.83 : 0.48 + inGear * 0.51;
+    car.rpm += (targetRpm - car.rpm) * (1 - Math.exp(-17 * safeDt));
   }
 
-  return { finishedLap, railHitIntensity, crossedSector };
+  car.shiftFlash = Math.max(0, car.shiftFlash - safeDt * 7.5);
+
+  return { finishedLap, railHitIntensity, railHitSide, crossedSector, gearChanged };
 }
 
 /**

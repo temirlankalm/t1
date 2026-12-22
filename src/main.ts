@@ -1,6 +1,5 @@
 import './styles.css';
 import {
-  FEATURED_DRIVERS,
   formatShortDate,
   loadContributionProfile,
   parseCustomContributionJson,
@@ -37,7 +36,7 @@ import {
   renderContributionMatrix,
 } from './ui/renderers';
 
-const SETTINGS_KEY = 't1_settings_v2';
+const SETTINGS_KEY = 't1_settings_v3';
 
 function loadSettings(): GameSettings {
   const prefersReduced =
@@ -45,7 +44,8 @@ function loadSettings(): GameSettings {
     window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const defaults: GameSettings = {
-    sfxVolume: 0.72,
+    sfxVolume: 0.78,
+    engineMode: 'voice',
     musicEnabled: false,
     nightMode: false,
     reducedMotion: prefersReduced,
@@ -81,14 +81,14 @@ function escapeHtml(text: string): string {
 function buildTurnArrowSvg(direction: 'left' | 'right', severity: 1 | 2 | 3): string {
   if (direction === 'left') {
     if (severity >= 3) {
-      return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 24V11a6 6 0 0 0-12 0v5"/><path d="M4 12l4 5 4-5"/></svg>`;
+      return `<svg viewBox="0 0 28 28" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 24V11a6 6 0 0 0-12 0v5"/><path d="M4 12l4 5 4-5"/></svg>`;
     }
-    return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M19 24V13a5 5 0 0 0-5-5H7"/><path d="M11 4L6 8l5 4"/></svg>`;
+    return `<svg viewBox="0 0 28 28" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 24V13a5 5 0 0 0-5-5H7"/><path d="M11 4L6 8l5 4"/></svg>`;
   }
   if (severity >= 3) {
-    return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 24V11a6 6 0 0 1 12 0v5"/><path d="M24 12l-4 5-4-5"/></svg>`;
+    return `<svg viewBox="0 0 28 28" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 24V11a6 6 0 0 1 12 0v5"/><path d="M24 12l-4 5-4-5"/></svg>`;
   }
-  return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 24V13a5 5 0 0 1 5-5h7"/><path d="M17 4l5 4-5 4"/></svg>`;
+  return `<svg viewBox="0 0 28 28" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 24V13a5 5 0 0 1 5-5h7"/><path d="M17 4l5 4-5 4"/></svg>`;
 }
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -117,7 +117,6 @@ class T1App {
     });
 
     this.buildRpmSegments();
-    this.buildPresetChips();
     this.bindUiEvents();
     this.syncSettingsInputs(settings);
 
@@ -128,7 +127,6 @@ class T1App {
         if (el && !el.classList.contains('touch-pad')) {
           this.engine.audio.playUiClick();
         }
-        // Close top-right dropdown if clicked outside
         const menuWrap = document.querySelector('.menu-wrap');
         if (menuWrap && !menuWrap.contains(e.target as Node)) {
           $('nav-drawer').classList.add('hidden');
@@ -143,8 +141,11 @@ class T1App {
 
   private applyDomTheme(night: boolean): void {
     document.documentElement.setAttribute('data-theme', night ? 'night' : 'day');
-    const navNight = $('btn-nav-night');
-    if (navNight) navNight.textContent = night ? '☀' : '☾';
+    const badge = $('drawer-night-state');
+    if (badge) {
+      badge.textContent = night ? 'ON' : 'OFF';
+      badge.classList.toggle('is-on', night);
+    }
   }
 
   private showToast(msg: string): void {
@@ -154,7 +155,7 @@ class T1App {
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
       toast.classList.remove('is-shown');
-    }, 2600);
+    }, 2400);
   }
 
   private buildRpmSegments(): void {
@@ -167,31 +168,6 @@ class T1App {
       bar.appendChild(seg);
       this.rpmSegments.push(seg);
     }
-  }
-
-  private buildPresetChips(): void {
-    const row = $('preset-row');
-    row.innerHTML = '';
-    for (const handle of FEATURED_DRIVERS.slice(0, 6)) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'preset-chip';
-      btn.textContent = `@${handle}`;
-      btn.dataset.handle = handle;
-      btn.addEventListener('click', () => {
-        $<HTMLInputElement>('username-input').value = handle;
-        this.highlightPresetChip(handle);
-        this.loadDriverAndOpenPrerace(handle);
-      });
-      row.appendChild(btn);
-    }
-  }
-
-  private highlightPresetChip(handle: string): void {
-    const lower = handle.toLowerCase();
-    document.querySelectorAll<HTMLButtonElement>('.preset-chip').forEach((chip) => {
-      chip.classList.toggle('is-active', chip.dataset.handle?.toLowerCase() === lower);
-    });
   }
 
   private async bootstrapFromUrl(): Promise<void> {
@@ -208,12 +184,11 @@ class T1App {
         initialUser = decoded.u;
         autoOpenPrerace = false;
         $('challenge-banner').classList.remove('hidden');
-        $('challenge-text').textContent = `Ghost Challenge · @${decoded.u} (${formatLapTime(decoded.ms)})`;
+        $('challenge-text').textContent = `Ghost · @${decoded.u} (${formatLapTime(decoded.ms)})`;
       }
     }
 
     $<HTMLInputElement>('username-input').value = initialUser;
-    this.highlightPresetChip(initialUser);
 
     try {
       const profile = await loadContributionProfile(initialUser);
@@ -239,67 +214,37 @@ class T1App {
     const isSameCircuit =
       track && track.profile.username.toLowerCase() === data.circuit.toLowerCase();
 
-    // Update Landing live top records strip
-    const stripRows = $('landing-lb-rows');
-    const showcase = data.globalTop.slice(0, 3);
-    if (showcase.length === 0) {
-      stripRows.innerHTML = `<span class="lb-strip-empty">No global records yet — complete a lap to set the first #1 time!</span>`;
-    } else {
-      stripRows.innerHTML = showcase
-        .map(
-          (r, i) => `
-            <button type="button" class="lb-strip-item" data-drive-circuit="${escapeHtml(r.circuit)}">
-              <div class="lb-strip-top">
-                <span class="lb-strip-rank">#${i + 1}</span>
-                <span class="lb-strip-time">${formatLapTime(r.timeMs)}</span>
-              </div>
-              <span class="lb-strip-driver">${escapeHtml(r.driverName)}</span>
-              <span class="lb-strip-circuit">@${escapeHtml(r.circuit)}</span>
-            </button>
-          `
-        )
-        .join('');
-      stripRows.querySelectorAll<HTMLButtonElement>('[data-drive-circuit]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const handle = btn.dataset.driveCircuit || 'temirlankalm';
-          $<HTMLInputElement>('username-input').value = handle;
-          this.loadDriverAndOpenPrerace(handle);
-        });
-      });
-    }
-
     if (isSameCircuit && track) {
-      // Update HUD TODAY'S RECORD / TRACK RECORD
       const bestGlobal = data.todayRecord || data.bestRecord;
       const localBest = loadBestRecord(track.profile.username);
+
       if (this.challengeGhost && this.challengeGhost.u.toLowerCase() === track.profile.username.toLowerCase()) {
-        $('hud-record-label').textContent = 'GHOST TARGET';
+        $('hud-record-label').textContent = 'GHOST';
         $('hud-best').textContent = formatLapTime(this.challengeGhost.ms);
-        $('stat-record-label').textContent = 'GHOST TARGET';
+        $('stat-record-label').textContent = 'GHOST';
         $('stat-record').textContent = formatLapTime(this.challengeGhost.ms);
       } else if (data.todayRecord) {
-        $('hud-record-label').textContent = "TODAY'S RECORD";
+        $('hud-record-label').textContent = 'RECORD';
         $('hud-best').textContent = formatLapTime(data.todayRecord.timeMs);
-        $('stat-record-label').textContent = 'TRACK RECORD';
+        $('stat-record-label').textContent = 'RECORD';
         $('stat-record').textContent = formatLapTime((data.bestRecord || data.todayRecord).timeMs);
       } else if (bestGlobal) {
-        $('hud-record-label').textContent = 'TRACK RECORD';
+        $('hud-record-label').textContent = 'RECORD';
         $('hud-best').textContent = formatLapTime(bestGlobal.timeMs);
-        $('stat-record-label').textContent = 'TRACK RECORD';
+        $('stat-record-label').textContent = 'RECORD';
         $('stat-record').textContent = formatLapTime(bestGlobal.timeMs);
       } else if (localBest) {
-        $('hud-record-label').textContent = 'PERSONAL BEST';
+        $('hud-record-label').textContent = 'BEST';
         $('hud-best').textContent = formatLapTime(localBest.timeMs);
-        $('stat-record-label').textContent = 'PERSONAL BEST';
+        $('stat-record-label').textContent = 'BEST';
         $('stat-record').textContent = formatLapTime(localBest.timeMs);
       } else {
-        $('hud-record-label').textContent = 'PAR LAP';
+        $('hud-record-label').textContent = 'PAR';
         $('hud-best').textContent = formatLapTime(track.parTimeMs);
-        $('stat-record-label').textContent = 'PAR LAP';
+        $('stat-record-label').textContent = 'PAR';
         $('stat-record').textContent = formatLapTime(track.parTimeMs);
       }
 
-      // If no local/challenge ghost is loaded yet, auto-load #1 leaderboard ghost if available!
       if (!this.challengeGhost && !localBest?.replay && data.bestRecord?.ghostHash) {
         const decoded = decodeReplayFromHash(data.bestRecord.ghostHash);
         if (decoded) {
@@ -307,17 +252,17 @@ class T1App {
         }
       }
 
-      // Render Pre-Race & Finish compact circuit standings
-      this.renderMiniLeaderboard($('prerace-lb-list'), data.circuitRecords.slice(0, 3));
+      const preLbBox = $('prerace-lb-box');
+      if (data.circuitRecords.length > 0) {
+        preLbBox.classList.remove('hidden');
+        this.renderMiniLeaderboard($('prerace-lb-list'), data.circuitRecords.slice(0, 3));
+      } else {
+        preLbBox.classList.add('hidden');
+      }
       this.renderMiniLeaderboard($('finish-lb-table'), data.circuitRecords.slice(0, 5));
     }
 
-    // Update Leaderboard modal if currently open
-    $('lb-storage-label').textContent =
-      data.storage === 'vercel-blob'
-        ? 'PERSISTENT CLOUD STANDINGS · LIVE'
-        : 'PERSISTENT STANDINGS · LOCAL DEV';
-    $('lb-tab-circuit').textContent = `This Circuit (@${data.circuit})`;
+    $('lb-tab-circuit').textContent = `@${data.circuit}`;
     if (!$('modal-leaderboard').classList.contains('hidden')) {
       this.renderLeaderboardModalBody();
     }
@@ -325,7 +270,7 @@ class T1App {
 
   private renderMiniLeaderboard(container: HTMLElement, rows: LeaderboardEntry[]): void {
     if (!rows.length) {
-      container.innerHTML = `<span class="mono-dim">No records set on this circuit yet — set the benchmark!</span>`;
+      container.innerHTML = `<span class="mono-dim">No records yet</span>`;
       return;
     }
     container.innerHTML = rows
@@ -340,7 +285,7 @@ class T1App {
               <span class="lb-time-cell">${formatLapTime(r.timeMs)}</span>
               ${
                 r.ghostHash
-                  ? `<button type="button" class="lb-action-btn" data-race-ghost-id="${escapeHtml(r.id)}">Race Ghost</button>`
+                  ? `<button type="button" class="lb-action-btn" data-race-ghost-id="${escapeHtml(r.id)}">Ghost</button>`
                   : ''
               }
             </div>
@@ -359,7 +304,7 @@ class T1App {
         if (!entry || !entry.ghostHash) return;
         const ghost = decodeReplayFromHash(entry.ghostHash);
         if (!ghost) {
-          this.showToast('Could not decode ghost replay');
+          this.showToast('Invalid ghost');
           return;
         }
         this.challengeGhost = ghost;
@@ -373,7 +318,7 @@ class T1App {
         } else {
           this.engine.setGhost(ghost);
         }
-        this.showToast(`Racing ${entry.driverName}'s ghost (${formatLapTime(entry.timeMs)})`);
+        this.showToast(`Ghost: ${entry.driverName} (${formatLapTime(entry.timeMs)})`);
         this.engine.startCountdown();
       });
     });
@@ -383,13 +328,13 @@ class T1App {
     const content = $('lb-content');
     const data = this.leaderboardData;
     if (!data) {
-      content.innerHTML = `<div class="lb-loading">Loading live standings…</div>`;
+      content.innerHTML = `<div class="lb-loading">Loading…</div>`;
       return;
     }
 
     if (this.activeLbTab === 'popular') {
       if (!data.popularCircuits.length) {
-        content.innerHTML = `<div class="lb-empty">No circuits raced yet. Start a lap to put a GitHub handle on the board!</div>`;
+        content.innerHTML = `<div class="lb-empty">No runs yet</div>`;
         return;
       }
       content.innerHTML = `
@@ -397,9 +342,9 @@ class T1App {
           <thead>
             <tr>
               <th>#</th>
-              <th>GitHub Circuit</th>
-              <th>Logged Runs</th>
-              <th>Action</th>
+              <th>Circuit</th>
+              <th>Runs</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -409,7 +354,7 @@ class T1App {
                   <tr>
                     <td><span class="lb-rank-badge ${i < 3 ? `lb-rank-${i + 1}` : ''}">#${i + 1}</span></td>
                     <td><strong>@${escapeHtml(c.circuit)}</strong></td>
-                    <td class="mono-dim">${c.runs} ${c.runs === 1 ? 'run' : 'runs'}</td>
+                    <td class="mono-dim">${c.runs}</td>
                     <td><button type="button" class="lb-action-btn" data-open-circuit="${escapeHtml(c.circuit)}">Drive</button></td>
                   </tr>
                 `
@@ -431,7 +376,7 @@ class T1App {
 
     const rows = this.activeLbTab === 'circuit' ? data.circuitRecords : data.globalTop;
     if (!rows.length) {
-      content.innerHTML = `<div class="lb-empty">No records saved here yet. Finish a lap and save your driver tag!</div>`;
+      content.innerHTML = `<div class="lb-empty">No records yet</div>`;
       return;
     }
 
@@ -443,10 +388,9 @@ class T1App {
             <th>#</th>
             <th>Driver</th>
             ${showCircuitCol ? '<th>Circuit</th>' : ''}
-            <th>Lap Time</th>
-            <th>Top Speed</th>
-            <th>Hits</th>
-            <th>Ghost</th>
+            <th>Time</th>
+            <th>Peak</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -462,13 +406,12 @@ class T1App {
                       : ''
                   }
                   <td class="lb-time-cell">${formatLapTime(r.timeMs)}</td>
-                  <td class="mono-dim">${r.topKmh} km/h</td>
-                  <td class="mono-dim">${r.hits}</td>
+                  <td class="mono-dim">${r.topKmh}</td>
                   <td>
                     ${
                       r.ghostHash
-                        ? `<button type="button" class="lb-action-btn" data-race-ghost-id="${escapeHtml(r.id)}">Race Ghost</button>`
-                        : `<span class="mono-dim">—</span>`
+                        ? `<button type="button" class="lb-action-btn" data-race-ghost-id="${escapeHtml(r.id)}">Ghost</button>`
+                        : ''
                     }
                   </td>
                 </tr>
@@ -513,7 +456,6 @@ class T1App {
 
     this.engine.loadTrack(track, ghost);
 
-    // Pre-race metadata & GitHub avatar
     const avatar = $<HTMLImageElement>('prerace-avatar');
     avatar.src = `https://github.com/${encodeURIComponent(profile.username)}.png?size=96`;
     avatar.onerror = () => {
@@ -521,13 +463,6 @@ class T1App {
     };
 
     $('prerace-driver').textContent = `@${profile.username}`;
-    $('prerace-source').textContent =
-      profile.source === 'github'
-        ? 'LIVE GITHUB · 365-DAY CIRCUIT'
-        : profile.source === 'custom'
-          ? 'CUSTOM JSON · 365-DAY CIRCUIT'
-          : 'DEMO · 365-DAY CIRCUIT';
-
     const firstDate = profile.days[0]?.date;
     const lastDate = profile.days[profile.days.length - 1]?.date;
     $('prerace-range').textContent =
@@ -538,34 +473,32 @@ class T1App {
 
     $('stat-commits').textContent = profile.totalContributions.toLocaleString();
     $('stat-length').textContent = `${(track.totalLength / 1000).toFixed(2)} km`;
-    $('stat-towers').textContent = String(track.towers.length);
     $('stat-bridges').textContent = String(track.bridges.length);
 
     if (this.challengeGhost && this.challengeGhost.u.toLowerCase() === profile.username.toLowerCase()) {
-      $('stat-record-label').textContent = 'GHOST TARGET';
+      $('stat-record-label').textContent = 'GHOST';
       $('stat-record').textContent = formatLapTime(this.challengeGhost.ms);
-      $('hud-record-label').textContent = 'GHOST TARGET';
+      $('hud-record-label').textContent = 'GHOST';
       $('hud-best').textContent = formatLapTime(this.challengeGhost.ms);
     } else if (best) {
-      $('stat-record-label').textContent = 'PERSONAL BEST';
+      $('stat-record-label').textContent = 'BEST';
       $('stat-record').textContent = formatLapTime(best.timeMs);
-      $('hud-record-label').textContent = 'PERSONAL BEST';
+      $('hud-record-label').textContent = 'BEST';
       $('hud-best').textContent = formatLapTime(best.timeMs);
     } else {
-      $('stat-record-label').textContent = 'PAR LAP';
+      $('stat-record-label').textContent = 'PAR';
       $('stat-record').textContent = formatLapTime(track.parTimeMs);
-      $('hud-record-label').textContent = 'PAR LAP';
+      $('hud-record-label').textContent = 'PAR';
       $('hud-best').textContent = formatLapTime(track.parTimeMs);
     }
 
+    $('prerace-lb-box').classList.add('hidden');
     renderContributionMatrix($('contrib-matrix'), track);
     renderBlueprintSvg($<SVGSVGElement>('prerace-blueprint'), track);
 
     $('hud-driver-tag').textContent = `@${profile.username}`;
     $('map-driver-label').textContent = `@${profile.username}`;
-    $('map-stats-label').textContent = `${profile.totalContributions.toLocaleString()} commits · ${(track.totalLength / 1000).toFixed(2)} km · ${track.bridges.length} bridges`;
 
-    // Fetch live persistent leaderboard for this circuit
     this.refreshLeaderboard(profile.username);
   }
 
@@ -575,14 +508,14 @@ class T1App {
     const btn = $<HTMLButtonElement>('btn-load-circuit');
     errEl.classList.add('hidden');
     btn.disabled = true;
-    btn.textContent = 'LOADING…';
+    btn.textContent = '…';
 
     try {
       const profile = await loadContributionProfile(clean);
       this.activateProfile(profile);
       this.engine.setPhase('prerace');
     } catch (err: any) {
-      errEl.textContent = err?.message || `Could not find GitHub user "@${clean}"`;
+      errEl.textContent = err?.message || `@${clean} not found`;
       errEl.classList.remove('hidden');
     } finally {
       btn.disabled = false;
@@ -591,29 +524,21 @@ class T1App {
   }
 
   private syncPhaseVisibility(phase: GamePhase): void {
-    const landing = $('screen-landing');
-    const prerace = $('screen-prerace');
-    const hud = $('hud');
-    const topbar = $('topbar');
-    const pauseModal = $('modal-pause');
-    const finishModal = $('screen-finish');
-    const countdown = $('countdown-overlay');
-
-    landing.classList.toggle('hidden', phase !== 'landing');
-    prerace.classList.toggle('hidden', phase !== 'prerace');
-    hud.classList.toggle(
+    $('screen-landing').classList.toggle('hidden', phase !== 'landing');
+    $('screen-prerace').classList.toggle('hidden', phase !== 'prerace');
+    $('hud').classList.toggle(
       'hidden',
       !(phase === 'racing' || phase === 'countdown' || phase === 'paused' || phase === 'replay')
     );
-    topbar.classList.toggle('hidden', !(phase === 'landing' || phase === 'prerace'));
-    pauseModal.classList.toggle('hidden', phase !== 'paused');
-    finishModal.classList.toggle('hidden', phase !== 'finished');
+    $('topbar').classList.toggle('hidden', !(phase === 'landing' || phase === 'prerace'));
+    $('modal-pause').classList.toggle('hidden', phase !== 'paused');
+    $('screen-finish').classList.toggle('hidden', phase !== 'finished');
     if (phase !== 'countdown') {
-      countdown.classList.add('hidden');
+      $('countdown-overlay').classList.add('hidden');
     }
     $('hud-replay-alert').classList.toggle('hidden', phase !== 'replay');
     if (phase === 'paused' && this.currentTrack) {
-      $('pause-subtitle').textContent = `@${this.currentTrack.profile.username} · lap in progress`;
+      $('pause-subtitle').textContent = `@${this.currentTrack.profile.username}`;
     }
   }
 
@@ -636,21 +561,24 @@ class T1App {
       label.textContent = '1';
     } else if (step === 0) {
       lights.forEach((l) => l.classList.add('is-go'));
-      label.textContent = 'GO!';
+      label.textContent = 'GO';
       window.setTimeout(() => {
         if (this.engine.getPhase() === 'racing') {
           overlay.classList.add('hidden');
         }
-      }, 640);
+      }, 620);
     }
   }
 
   private updateHud(snap: HudTelemetrySnapshot): void {
     $('map-overlay').classList.toggle('hidden', !snap.yearMapOpen);
-    $('btn-hud-map').classList.toggle('is-on', snap.yearMapOpen);
-    $('btn-hud-night').classList.toggle('is-on', snap.nightMode);
-    $('btn-hud-mirror').classList.toggle('is-on', snap.mirrorEnabled);
-    $('btn-hud-cam').textContent = snap.cameraMode.toUpperCase();
+
+    // Sync Pause quick-toggle chips
+    const camLabel = snap.cameraMode.charAt(0).toUpperCase() + snap.cameraMode.slice(1);
+    $('btn-pause-cam').textContent = `Cam: ${camLabel}`;
+    $('btn-pause-mirror').classList.toggle('is-on', snap.mirrorEnabled);
+    $('btn-pause-night').classList.toggle('is-on', snap.nightMode);
+    $('btn-pause-map').classList.toggle('is-on', snap.yearMapOpen);
 
     const showMirror =
       snap.mirrorEnabled &&
@@ -662,10 +590,8 @@ class T1App {
 
     if (!this.currentTrack) return;
 
-    // Timer
     $('hud-timer').textContent = formatLapTime(snap.lapTimeMs);
 
-    // Live Delta vs Ghost / Record
     const deltaEl = $('hud-delta');
     if (snap.deltaMs !== null && snap.phase === 'racing') {
       deltaEl.classList.remove('hidden');
@@ -691,7 +617,6 @@ class T1App {
       deltaEl.classList.add('hidden');
     }
 
-    // Speed, Gear, RPM
     $('hud-speed').textContent = String(snap.speedKmh);
     $('hud-gear').textContent = snap.gear === 0 ? 'R' : String(snap.gear);
     $('hud-drs').classList.toggle('is-active', snap.drsActive);
@@ -705,7 +630,6 @@ class T1App {
       seg.classList.toggle('is-redline', on && i >= 13);
     }
 
-    // Turn Guidance Badge
     const turnPill = $('hud-turn-pill');
     if (snap.nextTurn && (snap.phase === 'racing' || snap.phase === 'replay')) {
       turnPill.classList.remove('hidden');
@@ -717,7 +641,6 @@ class T1App {
       turnPill.classList.add('hidden');
     }
 
-    // Bottom-Left Contribution Heatmap + Elevation Spline Radar
     const day = this.currentTrack.profile.days[snap.currentDayIndex];
     if (day) {
       $('hud-radar-date').textContent = formatShortDate(day.date).toUpperCase();
@@ -729,12 +652,11 @@ class T1App {
       );
     }
 
-    // Bridge & Rail Alerts
     const bridgeAlert = $('hud-bridge-alert');
     if (snap.activeBridgeIndex >= 0 && this.currentTrack.bridges[snap.activeBridgeIndex]) {
       const br = this.currentTrack.bridges[snap.activeBridgeIndex];
       bridgeAlert.classList.remove('hidden');
-      $('hud-bridge-text').textContent = `${br.daysOff} DAYS OFF · ${br.lengthM} M BRIDGE`;
+      $('hud-bridge-text').textContent = `${br.daysOff}D BRIDGE · ${br.lengthM} M`;
     } else {
       bridgeAlert.classList.add('hidden');
     }
@@ -767,8 +689,7 @@ class T1App {
       this.engine.setGhost(refreshedBest.replay);
     }
 
-    $('finish-kicker').textContent = isNewRecord ? 'NEW PERSONAL BEST' : 'OFFICIAL LAP TIME';
-    $('finish-title').textContent = isNewRecord ? 'NEW TRACK RECORD' : 'LAP COMPLETE';
+    $('finish-title').textContent = isNewRecord ? 'NEW RECORD' : 'LAP COMPLETE';
     $('finish-time').textContent = formatLapTime(payload.ms);
 
     const compareMs =
@@ -791,13 +712,12 @@ class T1App {
     $('finish-rail-hits').textContent = String(car.railHits);
     $('finish-driver').textContent = `@${username}`;
 
-    // Reset leaderboard submit form with saved driver name
     const savedName = loadSavedDriverName();
     $<HTMLInputElement>('driver-name-input').value = savedName || '';
     const submitBtn = $<HTMLButtonElement>('btn-submit-record');
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Save Record';
-    $('submit-record-status').textContent = 'Includes your 3D ghost replay';
+    submitBtn.textContent = 'Save';
+    $('submit-record-status').textContent = '';
 
     this.refreshLeaderboard(username);
   }
@@ -810,7 +730,7 @@ class T1App {
     const driverName = input.value.trim();
     if (!driverName) {
       input.focus();
-      this.showToast('Enter your driver name first');
+      this.showToast('Enter driver name');
       return;
     }
 
@@ -818,7 +738,7 @@ class T1App {
     const btn = $<HTMLButtonElement>('btn-submit-record');
     const status = $('submit-record-status');
     btn.disabled = true;
-    btn.textContent = 'Saving…';
+    btn.textContent = '…';
 
     try {
       const ghostHash =
@@ -841,16 +761,14 @@ class T1App {
       this.leaderboardData = result.leaderboard;
       this.applyLeaderboardToUi(result.leaderboard);
 
-      btn.textContent = `Saved #${result.rank}`;
-      status.textContent = result.improved
-        ? `Locked in at Rank #${result.rank} on @${this.currentTrack.profile.username}!`
-        : `Personal best remains Rank #${result.rank}`;
-      this.showToast(`Record saved — Rank #${result.rank}`);
+      btn.textContent = `#${result.rank}`;
+      status.textContent = `Saved · Rank #${result.rank}`;
+      this.showToast(`Rank #${result.rank}`);
     } catch (err: any) {
       btn.disabled = false;
-      btn.textContent = 'Save Record';
-      status.textContent = err?.message || 'Could not save record';
-      this.showToast(err?.message || 'Failed to save record');
+      btn.textContent = 'Save';
+      status.textContent = err?.message || 'Save failed';
+      this.showToast(err?.message || 'Save failed');
     }
   }
 
@@ -872,12 +790,9 @@ class T1App {
   private openFriendModal(): void {
     const { url, hasGhost } = this.buildShareUrl();
     $<HTMLInputElement>('friend-url-input').value = url;
-    $('friend-link-label').textContent = hasGhost
-      ? 'GHOST CHALLENGE LINK (3D GHOST EMBEDDED)'
-      : 'CIRCUIT INVITE LINK';
     $('friend-ghost-note').textContent = hasGhost
-      ? 'Anyone opening this URL will race directly against your 3D cyan ghost car with live split deltas.'
-      : 'Complete a lap on this circuit to embed your 3D ghost car into this share link.';
+      ? '3D ghost replay embedded in link'
+      : 'Finish a lap to include your 3D ghost';
     $('modal-friend').classList.remove('hidden');
   }
 
@@ -885,10 +800,9 @@ class T1App {
     const { url, hasGhost } = this.buildShareUrl();
     try {
       await navigator.clipboard.writeText(url);
-      this.showToast(hasGhost ? 'Ghost challenge link copied' : 'Circuit link copied');
+      this.showToast(hasGhost ? 'Ghost link copied' : 'Link copied');
     } catch {
       this.openFriendModal();
-      this.showToast('Select & copy the URL');
     }
   }
 
@@ -899,10 +813,10 @@ class T1App {
     });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `t1-replay-${this.lastFinishedReplay.u}.json`;
+    a.download = `t1-${this.lastFinishedReplay.u}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
-    this.showToast('Replay .JSON downloaded');
+    this.showToast('Replay exported');
   }
 
   private captureMapPhoto(): void {
@@ -911,15 +825,19 @@ class T1App {
     a.href = dataUrl;
     a.download = `t1-${this.currentTrack?.profile.username || 'circuit'}.png`;
     a.click();
-    this.showToast('Circuit postcard saved');
+    this.showToast('Photo saved');
   }
 
   private syncSettingsInputs(s: GameSettings): void {
     $<HTMLInputElement>('set-volume').value = String(Math.round(s.sfxVolume * 100));
     $<HTMLInputElement>('set-music').checked = s.musicEnabled;
     $<HTMLInputElement>('set-night').checked = s.nightMode;
+    $<HTMLInputElement>('set-mirror').checked = s.mirrorEnabled;
     $<HTMLInputElement>('set-auto-throttle').checked = s.autoThrottle;
     $<HTMLInputElement>('set-reduced-motion').checked = s.reducedMotion;
+    document.querySelectorAll<HTMLButtonElement>('#set-engine-mode .seg-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.engine === s.engineMode);
+    });
     document.querySelectorAll<HTMLButtonElement>('#set-quality .seg-btn').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.q === s.graphicsQuality);
     });
@@ -937,38 +855,17 @@ class T1App {
     // Landing Form
     $('driver-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const handle = $<HTMLInputElement>('username-input').value;
-      this.highlightPresetChip(handle);
-      this.loadDriverAndOpenPrerace(handle);
+      this.loadDriverAndOpenPrerace($<HTMLInputElement>('username-input').value);
     });
 
     $('btn-demo-track').addEventListener('click', () => {
       $<HTMLInputElement>('username-input').value = 'temirlankalm';
-      this.highlightPresetChip('temirlankalm');
       this.loadDriverAndOpenPrerace('temirlankalm');
     });
 
-    $('btn-random').addEventListener('click', () => {
-      const current = $<HTMLInputElement>('username-input').value.trim().toLowerCase();
-      const pool = FEATURED_DRIVERS.filter((d) => d.toLowerCase() !== current);
-      const pick = pool[Math.floor(Math.random() * pool.length)] || 'temirlankalm';
-      $<HTMLInputElement>('username-input').value = pick;
-      this.highlightPresetChip(pick);
-      this.loadDriverAndOpenPrerace(pick);
-    });
-
     $('btn-landing-lb').addEventListener('click', () => this.openLeaderboardModal('global'));
-    $('btn-strip-open-lb').addEventListener('click', () => this.openLeaderboardModal('global'));
 
-    // Topbar + Dropdown Drawer
-    $('btn-nav-leaderboard').addEventListener('click', () => this.openLeaderboardModal('circuit'));
-    $('btn-nav-night').addEventListener('click', () => {
-      const night = this.engine.toggleNightMode();
-      saveSettings(this.engine.getSettings());
-      this.applyDomTheme(night);
-      this.syncSettingsInputs(this.engine.getSettings());
-    });
-
+    // Minimal Topbar Drawer
     $('btn-nav-menu').addEventListener('click', (e) => {
       e.stopPropagation();
       const drawer = $('nav-drawer');
@@ -986,6 +883,12 @@ class T1App {
       closeDrawer();
       this.openLeaderboardModal('circuit');
     });
+    $('btn-menu-night').addEventListener('click', () => {
+      const night = this.engine.toggleNightMode();
+      saveSettings(this.engine.getSettings());
+      this.applyDomTheme(night);
+      this.syncSettingsInputs(this.engine.getSettings());
+    });
     $('btn-menu-friend').addEventListener('click', () => {
       closeDrawer();
       this.openFriendModal();
@@ -999,47 +902,47 @@ class T1App {
       $('modal-settings').classList.remove('hidden');
     });
 
-    // Pre-race buttons
+    // Pre-race
     $('btn-prerace-back').addEventListener('click', () => this.engine.setPhase('landing'));
     $('btn-start-race').addEventListener('click', () => this.engine.startCountdown());
     $('btn-prerace-map').addEventListener('click', () => this.engine.toggleYearMap(true));
     $('btn-prerace-friend').addEventListener('click', () => this.openFriendModal());
     $('btn-prerace-lb').addEventListener('click', () => this.openLeaderboardModal('circuit'));
 
-    // HUD buttons
-    $('btn-hud-cam').addEventListener('click', () => {
-      const mode = this.engine.cycleCamera();
-      this.showToast(`Camera: ${mode}`);
-    });
-    $('btn-hud-mirror').addEventListener('click', () => {
-      const on = this.engine.toggleMirror();
-      saveSettings(this.engine.getSettings());
-      this.showToast(on ? 'Rear-view mirror on' : 'Rear-view mirror off');
-    });
-    $('btn-hud-night').addEventListener('click', () => {
-      const night = this.engine.toggleNightMode();
-      saveSettings(this.engine.getSettings());
-      this.applyDomTheme(night);
-      this.syncSettingsInputs(this.engine.getSettings());
-    });
-    $('btn-hud-map').addEventListener('click', () => this.engine.toggleYearMap());
+    // HUD
     $('btn-hud-pause').addEventListener('click', () => this.engine.togglePause());
     $('btn-exit-replay').addEventListener('click', () => this.engine.setPhase('finished'));
 
-    // Year Map buttons
+    // Map
     $('btn-map-overview').addEventListener('click', () => this.engine.focusMapOverview());
     $('btn-map-car').addEventListener('click', () => this.engine.focusMapOnCar());
     $('btn-map-peak').addEventListener('click', () => this.engine.focusMapOnPeak());
     $('btn-map-photo').addEventListener('click', () => this.captureMapPhoto());
     $('btn-map-close').addEventListener('click', () => this.engine.toggleYearMap(false));
 
-    // Pause Modal
-    $('btn-pause-resume').addEventListener('click', () => this.engine.togglePause());
-    $('btn-pause-restart').addEventListener('click', () => this.engine.startCountdown());
+    // Pause Modal + Quick Toggles
+    $('btn-pause-cam').addEventListener('click', () => {
+      const mode = this.engine.cycleCamera();
+      this.showToast(`Camera: ${mode}`);
+    });
+    $('btn-pause-mirror').addEventListener('click', () => {
+      const on = this.engine.toggleMirror();
+      saveSettings(this.engine.getSettings());
+      this.syncSettingsInputs(this.engine.getSettings());
+      this.showToast(on ? 'Mirror on' : 'Mirror off');
+    });
+    $('btn-pause-night').addEventListener('click', () => {
+      const night = this.engine.toggleNightMode();
+      saveSettings(this.engine.getSettings());
+      this.applyDomTheme(night);
+      this.syncSettingsInputs(this.engine.getSettings());
+    });
     $('btn-pause-map').addEventListener('click', () => {
       this.engine.togglePause();
       this.engine.toggleYearMap(true);
     });
+    $('btn-pause-resume').addEventListener('click', () => this.engine.togglePause());
+    $('btn-pause-restart').addEventListener('click', () => this.engine.startCountdown());
     $('btn-pause-lb').addEventListener('click', () => this.openLeaderboardModal('circuit'));
     $('btn-pause-settings').addEventListener('click', () => $('modal-settings').classList.remove('hidden'));
     $('btn-pause-home').addEventListener('click', () => {
@@ -1047,7 +950,7 @@ class T1App {
       this.engine.setPhase('landing');
     });
 
-    // Finish Screen + Leaderboard Submission
+    // Finish Screen
     $('submit-record-form').addEventListener('submit', (e) => {
       e.preventDefault();
       this.handleSubmitLeaderboardRecord();
@@ -1055,9 +958,7 @@ class T1App {
     $('btn-finish-lb').addEventListener('click', () => this.openLeaderboardModal('circuit'));
     $('btn-finish-again').addEventListener('click', () => this.engine.startCountdown());
     $('btn-finish-replay').addEventListener('click', () => {
-      if (this.lastFinishedReplay) {
-        this.engine.startReplayPlayback(this.lastFinishedReplay);
-      }
+      if (this.lastFinishedReplay) this.engine.startReplayPlayback(this.lastFinishedReplay);
     });
     $('btn-finish-share').addEventListener('click', () => this.copyShareLink());
     $('btn-finish-export').addEventListener('click', () => this.exportReplayJson());
@@ -1079,43 +980,50 @@ class T1App {
       });
     });
 
-    // Friend modal copy
+    // Share modal copy
     $('btn-copy-friend-url').addEventListener('click', async () => {
       const val = $<HTMLInputElement>('friend-url-input').value;
       try {
         await navigator.clipboard.writeText(val);
-        this.showToast('Copied to clipboard');
+        this.showToast('Copied');
       } catch {
         $<HTMLInputElement>('friend-url-input').select();
       }
     });
 
-    // Generic modal close triggers + backdrop clicks
+    // Generic modal close triggers
     document.querySelectorAll<HTMLElement>('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.closeModal!;
-        $(id).classList.add('hidden');
+        $(btn.dataset.closeModal!).classList.add('hidden');
       });
     });
 
     for (const modalId of ['modal-help', 'modal-settings', 'modal-friend', 'modal-leaderboard']) {
       $(modalId).addEventListener('click', (e) => {
-        if (e.target === $(modalId)) {
-          $(modalId).classList.add('hidden');
-        }
+        if (e.target === $(modalId)) $(modalId).classList.add('hidden');
       });
     }
 
-    // Settings controls
+    // Settings
+    document.querySelectorAll<HTMLButtonElement>('#set-engine-mode .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.engine as 'voice' | 'synth';
+        this.persistSetting({ engineMode: mode });
+        this.showToast(mode === 'voice' ? 'Engine: T1 Voice' : 'Engine: V10');
+      });
+    });
+
     $<HTMLInputElement>('set-volume').addEventListener('input', (e) => {
-      const v = Number((e.target as HTMLInputElement).value) / 100;
-      this.persistSetting({ sfxVolume: v });
+      this.persistSetting({ sfxVolume: Number((e.target as HTMLInputElement).value) / 100 });
     });
     $<HTMLInputElement>('set-music').addEventListener('change', (e) => {
       this.persistSetting({ musicEnabled: (e.target as HTMLInputElement).checked });
     });
     $<HTMLInputElement>('set-night').addEventListener('change', (e) => {
       this.persistSetting({ nightMode: (e.target as HTMLInputElement).checked });
+    });
+    $<HTMLInputElement>('set-mirror').addEventListener('change', (e) => {
+      this.persistSetting({ mirrorEnabled: (e.target as HTMLInputElement).checked });
     });
     $<HTMLInputElement>('set-auto-throttle').addEventListener('change', (e) => {
       this.persistSetting({ autoThrottle: (e.target as HTMLInputElement).checked });
@@ -1125,12 +1033,11 @@ class T1App {
     });
     document.querySelectorAll<HTMLButtonElement>('#set-quality .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const q = btn.dataset.q as 'low' | 'auto' | 'high';
-        this.persistSetting({ graphicsQuality: q });
+        this.persistSetting({ graphicsQuality: btn.dataset.q as 'low' | 'auto' | 'high' });
       });
     });
 
-    // Import JSON commits & Open Replay JSON
+    // Custom JSON & Replay import
     $('btn-import-json').addEventListener('click', () => $<HTMLInputElement>('file-import-json').click());
     $<HTMLInputElement>('file-import-json').addEventListener('change', async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
@@ -1141,9 +1048,9 @@ class T1App {
         this.activateProfile(profile);
         $('modal-settings').classList.add('hidden');
         this.engine.setPhase('prerace');
-        this.showToast(`Loaded custom circuit @${profile.username}`);
+        this.showToast(`Loaded @${profile.username}`);
       } catch (err: any) {
-        this.showToast(err?.message || 'Invalid commit JSON');
+        this.showToast(err?.message || 'Invalid JSON');
       }
       (e.target as HTMLInputElement).value = '';
     });
@@ -1156,16 +1063,15 @@ class T1App {
         const text = await file.text();
         const parsed = JSON.parse(text) as ReplayPayload;
         if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.frames) || !parsed.u) {
-          throw new Error('Invalid T1 replay file');
+          throw new Error('Invalid replay');
         }
         const profile = await loadContributionProfile(parsed.u);
         this.activateProfile(profile);
         this.lastFinishedReplay = parsed;
         $('modal-settings').classList.add('hidden');
         this.engine.startReplayPlayback(parsed);
-        this.showToast(`Playing replay @${parsed.u}`);
       } catch (err: any) {
-        this.showToast(err?.message || 'Invalid replay JSON');
+        this.showToast(err?.message || 'Invalid replay');
       }
       (e.target as HTMLInputElement).value = '';
     });
@@ -1194,10 +1100,8 @@ class T1App {
         return;
       }
 
-      if (code === 'KeyM') {
-        if (phase !== 'landing') {
-          this.engine.toggleYearMap();
-        }
+      if (code === 'KeyM' && phase !== 'landing') {
+        this.engine.toggleYearMap();
         return;
       }
 
@@ -1214,28 +1118,23 @@ class T1App {
         return;
       }
 
-      if (code === 'KeyV' || code === 'KeyC') {
-        if (phase === 'racing' || phase === 'countdown' || phase === 'replay') {
-          const mode = this.engine.cycleCamera();
-          this.showToast(`Camera: ${mode}`);
-        }
+      if ((code === 'KeyV' || code === 'KeyC') && (phase === 'racing' || phase === 'countdown' || phase === 'replay')) {
+        const mode = this.engine.cycleCamera();
+        this.showToast(`Camera: ${mode}`);
         return;
       }
 
-      if (code === 'KeyB') {
-        if (phase === 'racing' || phase === 'countdown') {
-          const on = this.engine.toggleMirror();
-          saveSettings(this.engine.getSettings());
-          this.showToast(on ? 'Rear-view mirror on' : 'Rear-view mirror off');
-        }
+      if (code === 'KeyB' && (phase === 'racing' || phase === 'countdown')) {
+        const on = this.engine.toggleMirror();
+        saveSettings(this.engine.getSettings());
+        this.syncSettingsInputs(this.engine.getSettings());
+        this.showToast(on ? 'Mirror on' : 'Mirror off');
         return;
       }
 
-      if (code === 'KeyR') {
-        if (phase === 'racing') {
-          this.engine.resetCarToCenterline();
-          this.showToast('Reset to centerline');
-        }
+      if (code === 'KeyR' && phase === 'racing') {
+        this.engine.resetCarToCenterline();
+        this.showToast('Reset');
         return;
       }
 
@@ -1245,7 +1144,7 @@ class T1App {
       }
     });
 
-    // Touch Pedals Binding
+    // Touch Pedals
     const bindHold = (id: string, onChange: (down: boolean) => void) => {
       const btn = $(id);
       const down = (e: Event) => {

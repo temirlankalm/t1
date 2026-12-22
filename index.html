@@ -3,175 +3,143 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>T1 :: GP — Temir 1 · Race Your GitHub Commits</title>
-  <meta name="description" content="T1 (Temir 1) — Turn any GitHub user's 365-day commit history into a realistic 3D coastal Formula Grand Prix circuit with persistent global leaderboards and ghost racing." />
+  <title>T1</title>
+  <meta name="description" content="T1 — Drive any GitHub contribution graph as a 3D coastal Formula circuit." />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="T1 :: GP — Temir 1 · Race Your GitHub Commits" />
-  <meta property="og:description" content="Drive any GitHub developer's 365-day commit graph as a Monaco-style coastal 3D Formula circuit. Compete on the global leaderboard and race 3D ghosts." />
+  <meta property="og:title" content="T1" />
+  <meta property="og:description" content="Drive any GitHub contribution graph as a 3D coastal Formula circuit." />
   <meta property="og:url" content="https://t1.temr.dev/" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/jpeg" href="/reinhard.jpg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,800;1,900&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@600;700;800;900&display=swap" rel="stylesheet" />
 </head>
 <body>
   <div id="canvas-host" class="canvas-host" aria-label="T1 3D Formula Circuit"></div>
 
-  <!-- Top Floating Controls (Landing & Pre-race, git.gp-style) -->
+  <!-- Minimal Floating Menu (Landing & Pre-race) -->
   <header id="topbar" class="topbar">
-    <div class="topbar-brand">
-      <span class="brand-chip">T1<span class="brand-colons">::</span>GP</span>
-      <a href="https://temr.dev" class="topbar-link" target="_blank" rel="noopener">temr.dev</a>
-    </div>
+    <div class="topbar-spacer"></div>
     <div class="topbar-actions">
-      <button type="button" class="top-pill" id="btn-nav-leaderboard" title="Global & Circuit Leaderboard (L)">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-        <span>Leaderboard</span>
-      </button>
-      <button type="button" class="circle-btn" id="btn-nav-night" title="Toggle Day / Night (N)" aria-label="Toggle Day / Night">☾</button>
       <div class="menu-wrap">
         <button type="button" class="circle-btn" id="btn-nav-menu" title="Menu" aria-label="Open menu" aria-expanded="false">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="5" y1="8" x2="19" y2="8" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+            <line x1="5" y1="16" x2="19" y2="16" />
+          </svg>
         </button>
         <div id="nav-drawer" class="nav-drawer hidden" role="menu">
           <button type="button" class="drawer-item" id="btn-menu-leaderboard" role="menuitem">Leaderboard</button>
-          <button type="button" class="drawer-item" id="btn-menu-friend" role="menuitem">Race a Friend</button>
-          <button type="button" class="drawer-item" id="btn-menu-help" role="menuitem">How to Drive</button>
+          <button type="button" class="drawer-item drawer-split" id="btn-menu-night" role="menuitem">
+            <span>Night Mode</span>
+            <span class="drawer-badge" id="drawer-night-state">OFF</span>
+          </button>
+          <button type="button" class="drawer-item" id="btn-menu-friend" role="menuitem">Share</button>
+          <button type="button" class="drawer-item" id="btn-menu-help" role="menuitem">Controls</button>
           <button type="button" class="drawer-item" id="btn-menu-settings" role="menuitem">Settings</button>
         </div>
       </div>
     </div>
   </header>
 
-  <!-- LANDING OVERLAY (git.gp sleek open coastal stage) -->
+  <!-- ULTRA-MINIMAL LANDING OVERLAY -->
   <main id="screen-landing" class="screen-overlay screen-landing">
-    <div class="landing-stage">
-      <div class="landing-hero">
-        <div class="hero-kicker">TEMIR 1 · COASTAL COMMIT GRAND PRIX</div>
-        <h1 class="hero-logo">T1<span class="logo-dots">::</span>GP</h1>
-        <p class="hero-sub">
-          Turn any GitHub contribution graph into a 3D coastal Formula circuit. Active days raise glass towers; breaks span suspension bridges.
-        </p>
+    <div class="landing-hero">
+      <h1 class="hero-logo" aria-label="T1">T<span class="logo-accent">1</span></h1>
 
-        <div id="challenge-banner" class="challenge-banner hidden">
-          <span class="challenge-dot"></span>
-          <span id="challenge-text">Ghost challenge loaded</span>
-        </div>
-
-        <form id="driver-form" class="driver-form" autocomplete="off">
-          <div class="input-pill">
-            <span class="input-at">@</span>
-            <input
-              id="username-input"
-              type="text"
-              name="username"
-              placeholder="github username"
-              value="temirlankalm"
-              spellcheck="false"
-              autocapitalize="off"
-              aria-label="GitHub username"
-            />
-            <button type="submit" id="btn-load-circuit" class="race-cta">RACE</button>
-          </div>
-        </form>
-
-        <div id="landing-error" class="form-error hidden" role="alert"></div>
-
-        <div class="quick-actions-row">
-          <button type="button" id="btn-demo-track" class="ghost-link">Race demo track</button>
-          <span class="quick-dot">·</span>
-          <button type="button" id="btn-random" class="ghost-link">Random developer</button>
-          <span class="quick-dot">·</span>
-          <button type="button" id="btn-landing-lb" class="ghost-link">Global Leaderboard</button>
-        </div>
-
-        <div class="preset-row" id="preset-row" aria-label="Featured developers"></div>
+      <div id="challenge-banner" class="challenge-banner hidden">
+        <span class="challenge-dot"></span>
+        <span id="challenge-text">Ghost loaded</span>
       </div>
 
-      <!-- Compact Live Global Records Strip docked cleanly at bottom -->
-      <div class="landing-lb-strip" id="landing-lb-strip">
-        <div class="lb-strip-head">
-          <span class="lb-strip-title">LIVE TRACK RECORDS</span>
-          <button type="button" class="lb-strip-more" id="btn-strip-open-lb">View all →</button>
+      <form id="driver-form" class="driver-form" autocomplete="off">
+        <div class="input-pill">
+          <span class="input-at">@</span>
+          <input
+            id="username-input"
+            type="text"
+            name="username"
+            placeholder="github username"
+            value="temirlankalm"
+            spellcheck="false"
+            autocapitalize="off"
+            aria-label="GitHub username"
+          />
+          <button type="submit" id="btn-load-circuit" class="race-cta">RACE</button>
         </div>
-        <div class="lb-strip-rows" id="landing-lb-rows">
-          <span class="lb-strip-empty">Loading live leaderboard…</span>
-        </div>
+      </form>
+
+      <div id="landing-error" class="form-error hidden" role="alert"></div>
+
+      <div class="quick-links">
+        <button type="button" id="btn-demo-track" class="quiet-link">Demo</button>
+        <span class="quiet-sep">·</span>
+        <button type="button" id="btn-landing-lb" class="quiet-link">Leaderboard</button>
       </div>
     </div>
   </main>
 
-  <!-- PRE-RACE CIRCUIT BRIEFING -->
+  <!-- COMPACT PRE-RACE CARD -->
   <section id="screen-prerace" class="screen-overlay screen-prerace hidden">
     <div class="glass-panel prerace-card">
       <div class="prerace-head">
         <div class="driver-identity">
-          <img id="prerace-avatar" class="driver-avatar" src="https://github.com/temirlankalm.png?size=96" alt="" width="48" height="48" />
-          <div>
-            <div class="panel-kicker" id="prerace-source">LIVE GITHUB · 365-DAY CIRCUIT</div>
-            <h2 class="prerace-driver" id="prerace-driver">@temirlankalm</h2>
-          </div>
+          <img id="prerace-avatar" class="driver-avatar" src="https://github.com/temirlankalm.png?size=96" alt="" width="42" height="42" />
+          <h2 class="prerace-driver" id="prerace-driver">@temirlankalm</h2>
         </div>
-        <button type="button" class="btn-ghost" id="btn-prerace-back">← Change Driver</button>
+        <button type="button" class="icon-close-btn" id="btn-prerace-back" title="Back" aria-label="Back">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
       <div class="prerace-visuals">
         <div class="sub-card">
           <div class="sub-head">
-            <span class="panel-kicker">CONTRIBUTION CALENDAR</span>
-            <span class="mono-dim" id="prerace-range">PAST 365 DAYS</span>
+            <span class="micro-label" id="prerace-range">365 DAYS</span>
           </div>
-          <div id="contrib-matrix" class="contrib-matrix" aria-label="365-day contribution heatmap"></div>
+          <div id="contrib-matrix" class="contrib-matrix" aria-label="Contribution heatmap"></div>
         </div>
 
         <div class="sub-card">
           <div class="sub-head">
-            <span class="panel-kicker">CIRCUIT LAYOUT</span>
-            <span class="mono-dim" id="prerace-turns-meta">0 TURNS</span>
+            <span class="micro-label" id="prerace-turns-meta">0 TURNS</span>
           </div>
-          <svg id="prerace-blueprint" class="prerace-blueprint" viewBox="0 0 240 150" aria-label="Circuit blueprint"></svg>
+          <svg id="prerace-blueprint" class="prerace-blueprint" viewBox="0 0 240 150" aria-label="Circuit layout"></svg>
         </div>
       </div>
 
       <div class="stats-strip">
         <div class="stat-cell">
-          <span class="panel-kicker">COMMITS</span>
+          <span class="micro-label">COMMITS</span>
           <strong class="stat-num" id="stat-commits">0</strong>
         </div>
         <div class="stat-cell">
-          <span class="panel-kicker">LENGTH</span>
+          <span class="micro-label">LENGTH</span>
           <strong class="stat-num" id="stat-length">0.00 km</strong>
         </div>
         <div class="stat-cell">
-          <span class="panel-kicker">TOWERS</span>
-          <strong class="stat-num" id="stat-towers">0</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="panel-kicker">BRIDGES</span>
+          <span class="micro-label">BRIDGES</span>
           <strong class="stat-num" id="stat-bridges">0</strong>
         </div>
         <div class="stat-cell stat-accent">
-          <span class="panel-kicker" id="stat-record-label">TRACK RECORD</span>
+          <span class="micro-label" id="stat-record-label">RECORD</span>
           <strong class="stat-num" id="stat-record">—</strong>
         </div>
       </div>
 
-      <!-- Circuit Top 3 Leaderboard Preview inside Pre-Race -->
       <div class="prerace-lb-box" id="prerace-lb-box">
-        <div class="sub-head">
-          <span class="panel-kicker">CIRCUIT LEADERBOARD</span>
-          <button type="button" class="link-mini" id="btn-prerace-lb">Full Standings →</button>
-        </div>
-        <div class="prerace-lb-list" id="prerace-lb-list">
-          <span class="mono-dim">No records set on this circuit yet — be the first!</span>
-        </div>
+        <div class="prerace-lb-list" id="prerace-lb-list"></div>
       </div>
 
       <div class="prerace-actions">
-        <button type="button" id="btn-start-race" class="btn-primary btn-lg">START RACE</button>
-        <button type="button" id="btn-prerace-map" class="btn-ghost btn-lg">3D Year Map [M]</button>
-        <button type="button" id="btn-prerace-friend" class="btn-ghost btn-lg">Share Circuit</button>
+        <button type="button" id="btn-start-race" class="btn-primary btn-lg">START</button>
+        <div class="prerace-secondary">
+          <button type="button" id="btn-prerace-map" class="btn-ghost btn-sm">Map</button>
+          <button type="button" id="btn-prerace-lb" class="btn-ghost btn-sm">Standings</button>
+          <button type="button" id="btn-prerace-friend" class="btn-ghost btn-sm">Share</button>
+        </div>
       </div>
     </div>
   </section>
@@ -186,25 +154,22 @@
         <span class="f1-light"></span>
         <span class="f1-light"></span>
       </div>
-      <div class="countdown-label" id="countdown-label">READY</div>
+      <div class="countdown-label" id="countdown-label">3</div>
     </div>
   </div>
 
-  <!-- IN-GAME RACING HUD (git.gp faithful broadcast layout) -->
+  <!-- MINIMAL RACING HUD -->
   <div id="hud" class="hud hidden">
-    <!-- Rear-view mirror frame (matches WebGL scissor viewport) -->
-    <div id="mirror-frame" class="mirror-frame hidden">
-      <span class="mirror-tag">REAR</span>
-    </div>
+    <div id="mirror-frame" class="mirror-frame hidden"></div>
 
-    <!-- TOP LEFT: Red vertical accent bar + Huge condensed timer + Today's Record + @user/delta capsule -->
+    <!-- TOP LEFT -->
     <div class="hud-tl">
       <div class="hud-timer-block">
         <span class="timer-accent-bar" aria-hidden="true"></span>
         <div class="timer-stack">
           <div class="timer-main" id="hud-timer">0:00.000</div>
           <div class="timer-record-row">
-            <span class="record-label" id="hud-record-label">TODAY'S RECORD</span>
+            <span class="record-label" id="hud-record-label">RECORD</span>
             <span class="record-val" id="hud-best">—</span>
           </div>
         </div>
@@ -216,7 +181,7 @@
       </div>
     </div>
 
-    <!-- TOP CENTER: Dark Turn Guidance Badge (TURN 03 / 50 M) + Transient Alerts -->
+    <!-- TOP CENTER -->
     <div class="hud-tc">
       <div class="turn-badge hidden" id="hud-turn-pill">
         <span class="turn-svg" id="hud-turn-arrow" aria-hidden="true"></span>
@@ -228,30 +193,27 @@
 
       <div class="hud-alert bridge-alert hidden" id="hud-bridge-alert">
         <span class="alert-dot"></span>
-        <span id="hud-bridge-text">25 DAYS OFF · 278 M BRIDGE</span>
+        <span id="hud-bridge-text">BRIDGE</span>
       </div>
 
-      <div class="hud-alert rail-alert hidden" id="hud-rail-alert">
-        RAIL CONTACT
-      </div>
+      <div class="hud-alert rail-alert hidden" id="hud-rail-alert">RAIL</div>
 
       <div class="hud-alert replay-alert hidden" id="hud-replay-alert">
-        WATCHING REPLAY · <button type="button" id="btn-exit-replay" class="inline-exit">EXIT</button>
+        REPLAY · <button type="button" id="btn-exit-replay" class="inline-exit">EXIT</button>
       </div>
     </div>
 
-    <!-- TOP RIGHT: Compact utility controls + git.gp circular Pause button -->
+    <!-- TOP RIGHT: SINGLE CLEAN PAUSE BUTTON -->
     <div class="hud-tr">
-      <button type="button" class="hud-chip" id="btn-hud-cam" title="Switch Camera (V)">CHASE</button>
-      <button type="button" class="hud-chip" id="btn-hud-mirror" title="Rear-View Mirror (B)">MIRROR</button>
-      <button type="button" class="hud-chip" id="btn-hud-night" title="Day / Night (N)">NIGHT</button>
-      <button type="button" class="hud-chip" id="btn-hud-map" title="3D Year Map (M)">MAP</button>
       <button type="button" class="hud-pause-btn" id="btn-hud-pause" title="Pause (Esc)" aria-label="Pause">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+          <rect x="6" y="5" width="4" height="14" rx="1" />
+          <rect x="14" y="5" width="4" height="14" rx="1" />
+        </svg>
       </button>
     </div>
 
-    <!-- BOTTOM LEFT: Iconic git.gp 52x7 Contribution Heatmap + Elevation Spline Radar -->
+    <!-- BOTTOM LEFT: HEATMAP + ELEVATION RADAR -->
     <div class="hud-bl">
       <div class="radar-panel">
         <div class="radar-top">
@@ -262,7 +224,7 @@
       </div>
     </div>
 
-    <!-- BOTTOM RIGHT: Massive Italic Speed + White Gear Square + KM/H + 18-pip RPM LED Bar -->
+    <!-- BOTTOM RIGHT: SPEED + GEAR + RPM -->
     <div class="hud-br">
       <div class="speed-flags">
         <span class="flag-pill" id="hud-drs">DRS</span>
@@ -286,62 +248,60 @@
       </div>
       <div class="touch-right">
         <button type="button" class="touch-pad touch-sm" id="touch-drift-btn" aria-label="Drift">DRIFT</button>
-        <button type="button" class="touch-pad" id="touch-brake-btn" aria-label="Brake">BRAKE</button>
+        <button type="button" class="touch-pad" id="touch-brake-btn" aria-label="Brake">BRK</button>
         <button type="button" class="touch-pad touch-gas" id="touch-gas-btn" aria-label="Gas">GAS</button>
       </div>
     </div>
   </div>
 
-  <!-- YEAR CIRCUIT MAP OVERLAY (M) -->
+  <!-- 3D YEAR MAP OVERLAY -->
   <div id="map-overlay" class="map-overlay hidden">
     <div class="map-topbar">
       <div class="map-title-pill">
-        <span class="brand-chip-sm">T1<span class="brand-colons">::</span>GP</span>
+        <span class="brand-chip-sm">T<span class="logo-accent">1</span></span>
         <span class="map-sep">/</span>
         <span id="map-driver-label">@temirlankalm</span>
-        <span class="map-sep">·</span>
-        <span class="mono-dim" id="map-stats-label">365 days</span>
       </div>
       <div class="map-actions">
         <button type="button" class="btn-ghost btn-sm" id="btn-map-overview">Overview</button>
         <button type="button" class="btn-ghost btn-sm" id="btn-map-car">Car</button>
         <button type="button" class="btn-ghost btn-sm" id="btn-map-peak">Peak</button>
         <button type="button" class="btn-ghost btn-sm" id="btn-map-photo">Photo</button>
-        <button type="button" class="btn-primary btn-sm" id="btn-map-close">Close [M]</button>
-      </div>
-    </div>
-    <div class="map-bottom-bar">
-      <div class="map-hint-pill">
-        Drag to orbit · Scroll to zoom · Red beacon marks your F1 car
+        <button type="button" class="btn-primary btn-sm" id="btn-map-close">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- PAUSE OVERLAY -->
+  <!-- PAUSE MODAL (includes clean quick view toggles) -->
   <div id="modal-pause" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Paused">
     <div class="glass-panel modal-sm">
-      <div class="panel-kicker">RACE PAUSED</div>
-      <h2 class="modal-title">PAUSED</h2>
-      <p class="modal-sub" id="pause-subtitle">@temirlankalm · lap in progress</p>
+      <div class="modal-head">
+        <h2 class="modal-title">PAUSED</h2>
+        <span class="mono-dim" id="pause-subtitle">@temirlankalm</span>
+      </div>
+
+      <div class="pause-toggles">
+        <button type="button" class="toggle-chip" id="btn-pause-cam">Cam: Chase</button>
+        <button type="button" class="toggle-chip" id="btn-pause-mirror">Mirror</button>
+        <button type="button" class="toggle-chip" id="btn-pause-night">Night</button>
+        <button type="button" class="toggle-chip" id="btn-pause-map">Map</button>
+      </div>
+
       <div class="modal-stack">
-        <button type="button" class="btn-primary btn-full" id="btn-pause-resume">Resume [Esc]</button>
-        <button type="button" class="btn-ghost btn-full" id="btn-pause-restart">Restart Lap</button>
-        <button type="button" class="btn-ghost btn-full" id="btn-pause-map">3D Year Map [M]</button>
+        <button type="button" class="btn-primary btn-full" id="btn-pause-resume">Resume</button>
+        <button type="button" class="btn-ghost btn-full" id="btn-pause-restart">Restart</button>
         <button type="button" class="btn-ghost btn-full" id="btn-pause-lb">Leaderboard</button>
         <button type="button" class="btn-ghost btn-full" id="btn-pause-settings">Settings</button>
-        <button type="button" class="btn-ghost btn-full" id="btn-pause-home">Change Driver</button>
+        <button type="button" class="btn-ghost btn-full" id="btn-pause-home">Exit</button>
       </div>
     </div>
   </div>
 
-  <!-- FINISH SCREEN + PERSISTENT LEADERBOARD SUBMISSION -->
+  <!-- FINISH SCREEN -->
   <div id="screen-finish" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Lap Complete">
     <div class="glass-panel modal-finish">
       <div class="finish-head">
-        <div>
-          <span class="panel-kicker" id="finish-kicker">OFFICIAL LAP TIME</span>
-          <h2 class="finish-title" id="finish-title">LAP COMPLETE</h2>
-        </div>
+        <h2 class="finish-title" id="finish-title">LAP COMPLETE</h2>
         <span class="finish-circuit-badge" id="finish-driver">@temirlankalm</span>
       </div>
 
@@ -351,121 +311,95 @@
       </div>
 
       <div class="sectors-grid">
-        <div class="sector-box"><span class="panel-kicker">Q1 · JAN–MAR</span><strong class="stat-num" id="sec-q1">—</strong></div>
-        <div class="sector-box"><span class="panel-kicker">Q2 · APR–JUN</span><strong class="stat-num" id="sec-q2">—</strong></div>
-        <div class="sector-box"><span class="panel-kicker">Q3 · JUL–SEP</span><strong class="stat-num" id="sec-q3">—</strong></div>
-        <div class="sector-box"><span class="panel-kicker">Q4 · OCT–DEC</span><strong class="stat-num" id="sec-q4">—</strong></div>
+        <div class="sector-box"><span class="micro-label">Q1</span><strong class="stat-num" id="sec-q1">—</strong></div>
+        <div class="sector-box"><span class="micro-label">Q2</span><strong class="stat-num" id="sec-q2">—</strong></div>
+        <div class="sector-box"><span class="micro-label">Q3</span><strong class="stat-num" id="sec-q3">—</strong></div>
+        <div class="sector-box"><span class="micro-label">Q4</span><strong class="stat-num" id="sec-q4">—</strong></div>
       </div>
 
       <div class="finish-meta-row">
-        <span>Top Speed: <strong id="finish-top-speed">0 km/h</strong></span>
-        <span>Rail Contacts: <strong id="finish-rail-hits">0</strong></span>
+        <span>Peak <strong id="finish-top-speed">0 km/h</strong></span>
+        <span>Hits <strong id="finish-rail-hits">0</strong></span>
       </div>
 
-      <!-- Submit Official Time + 3D Ghost to Persistent Global Leaderboard -->
       <form id="submit-record-form" class="submit-record-box" autocomplete="off">
-        <div class="sub-head">
-          <span class="panel-kicker">POST TO GLOBAL LEADERBOARD</span>
-          <span class="mono-dim" id="submit-record-status">Includes your 3D ghost replay</span>
-        </div>
         <div class="submit-row">
           <input
             type="text"
             id="driver-name-input"
             class="driver-name-input"
             maxlength="24"
-            placeholder="Your driver name (e.g. Temirlan)"
-            aria-label="Driver name for leaderboard"
+            placeholder="Driver name"
+            aria-label="Driver name"
           />
-          <button type="submit" class="btn-primary" id="btn-submit-record">Save Record</button>
+          <button type="submit" class="btn-primary btn-sm" id="btn-submit-record">Save</button>
         </div>
+        <div class="mono-dim submit-status" id="submit-record-status"></div>
       </form>
 
-      <!-- Live Circuit Standings directly inside Finish Screen -->
       <div class="finish-lb-box">
         <div class="sub-head">
-          <span class="panel-kicker">CIRCUIT STANDINGS</span>
-          <button type="button" class="link-mini" id="btn-finish-lb">Open Full Leaderboard →</button>
+          <span class="micro-label">STANDINGS</span>
+          <button type="button" class="link-mini" id="btn-finish-lb">All →</button>
         </div>
         <div id="finish-lb-table" class="mini-lb-table"></div>
       </div>
 
       <div class="finish-actions">
-        <button type="button" class="btn-primary" id="btn-finish-again">Race Again</button>
-        <button type="button" class="btn-ghost" id="btn-finish-replay">Watch Replay</button>
-        <button type="button" class="btn-ghost" id="btn-finish-share">Copy Ghost Link</button>
-        <button type="button" class="btn-ghost" id="btn-finish-export">Export .JSON</button>
-        <button type="button" class="btn-ghost" id="btn-finish-map">Year Map</button>
-        <button type="button" class="btn-ghost" id="btn-finish-home">Change Driver</button>
+        <button type="button" class="btn-primary btn-sm" id="btn-finish-again">Race Again</button>
+        <button type="button" class="btn-ghost btn-sm" id="btn-finish-replay">Replay</button>
+        <button type="button" class="btn-ghost btn-sm" id="btn-finish-share">Share</button>
+        <button type="button" class="btn-ghost btn-sm" id="btn-finish-export">.JSON</button>
+        <button type="button" class="btn-ghost btn-sm" id="btn-finish-map">Map</button>
+        <button type="button" class="btn-ghost btn-sm" id="btn-finish-home">Exit</button>
       </div>
     </div>
   </div>
 
-  <!-- PERSISTENT LEADERBOARD MODAL -->
+  <!-- LEADERBOARD MODAL -->
   <div id="modal-leaderboard" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Leaderboard">
     <div class="glass-panel modal-lg">
       <div class="modal-head">
-        <div>
-          <span class="panel-kicker" id="lb-storage-label">PERSISTENT GLOBAL STANDINGS</span>
-          <h2 class="modal-title">T1 LEADERBOARD</h2>
+        <div class="lb-head-left">
+          <h2 class="modal-title">LEADERBOARD</h2>
+          <span class="live-dot" id="lb-live-dot" title="Cloud Leaderboard"></span>
         </div>
-        <button type="button" class="btn-ghost btn-sm" data-close-modal="modal-leaderboard">Close</button>
+        <button type="button" class="icon-close-btn" data-close-modal="modal-leaderboard" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
       <div class="lb-tabs" role="tablist">
-        <button type="button" class="lb-tab is-active" data-lb-tab="circuit" id="lb-tab-circuit">This Circuit (@temirlankalm)</button>
-        <button type="button" class="lb-tab" data-lb-tab="global" id="lb-tab-global">Global Top Laps</button>
-        <button type="button" class="lb-tab" data-lb-tab="popular" id="lb-tab-popular">Popular Circuits</button>
+        <button type="button" class="lb-tab is-active" data-lb-tab="circuit" id="lb-tab-circuit">@temirlankalm</button>
+        <button type="button" class="lb-tab" data-lb-tab="global" id="lb-tab-global">Global</button>
+        <button type="button" class="lb-tab" data-lb-tab="popular" id="lb-tab-popular">Popular</button>
       </div>
 
       <div id="lb-content" class="lb-content">
-        <div class="lb-loading">Loading standings…</div>
+        <div class="lb-loading">Loading…</div>
       </div>
     </div>
   </div>
 
-  <!-- HOW TO DRIVE MODAL -->
-  <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="How to drive">
-    <div class="glass-panel modal-lg">
+  <!-- CONTROLS MODAL -->
+  <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Controls">
+    <div class="glass-panel modal-sm">
       <div class="modal-head">
-        <h2 class="modal-title">HOW TO DRIVE</h2>
-        <button type="button" class="btn-ghost btn-sm" data-close-modal="modal-help">Close</button>
+        <h2 class="modal-title">CONTROLS</h2>
+        <button type="button" class="icon-close-btn" data-close-modal="modal-help" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
-      <div class="help-grid">
-        <div class="help-col">
-          <span class="panel-kicker">KEYBOARD & CONTROLS</span>
-          <div class="key-list">
-            <div class="key-row"><span>Throttle / Brake</span><span><kbd>W</kbd> <kbd>S</kbd> or <kbd>↑</kbd> <kbd>↓</kbd></span></div>
-            <div class="key-row"><span>Steer Left / Right</span><span><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></span></div>
-            <div class="key-row"><span>Handbrake Drift</span><span><kbd>Space</kbd></span></div>
-            <div class="key-row"><span>Reset to Centerline</span><span><kbd>R</kbd></span></div>
-            <div class="key-row"><span>Camera View</span><span><kbd>V</kbd> or <kbd>C</kbd></span></div>
-            <div class="key-row"><span>Rear-View Mirror</span><span><kbd>B</kbd></span></div>
-            <div class="key-row"><span>Day / Night Mode</span><span><kbd>N</kbd></span></div>
-            <div class="key-row"><span>3D Year Circuit Map</span><span><kbd>M</kbd></span></div>
-            <div class="key-row"><span>Pause Menu</span><span><kbd>Esc</kbd> or <kbd>P</kbd></span></div>
-          </div>
-          <p class="help-note">Standard gamepads (Xbox, PlayStation, steering wheels) and mobile touch pedals work automatically.</p>
-        </div>
-
-        <div class="help-col">
-          <span class="panel-kicker">HOW COMMITS SHAPE THE CIRCUIT</span>
-          <div class="rule-list">
-            <div class="rule-item">
-              <strong>Emerald Glass Commit Towers</strong>
-              <p>Every active GitHub day raises a terraced coastal glass tower beside the track. Height scales with daily commits; peak days rise highest with bright summit beacons.</p>
-            </div>
-            <div class="rule-item">
-              <strong>Days-Off Suspension Bridges</strong>
-              <p>Breaks of 5 or more consecutive zero-commit days span turquoise ocean bays as cable-stayed suspension bridges with full-throttle DRS zones.</p>
-            </div>
-            <div class="rule-item">
-              <strong>Persistent Global Leaderboard & Ghosts</strong>
-              <p>Finish a lap and save your driver name to lock your record and 3D ghost into the live leaderboard so players worldwide can race directly against your run.</p>
-            </div>
-          </div>
-        </div>
+      <div class="key-list">
+        <div class="key-row"><span>Drive</span><span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span></div>
+        <div class="key-row"><span>Drift</span><span><kbd>Space</kbd></span></div>
+        <div class="key-row"><span>Reset</span><span><kbd>R</kbd></span></div>
+        <div class="key-row"><span>Camera</span><span><kbd>V</kbd></span></div>
+        <div class="key-row"><span>Mirror</span><span><kbd>B</kbd></span></div>
+        <div class="key-row"><span>Night</span><span><kbd>N</kbd></span></div>
+        <div class="key-row"><span>Map</span><span><kbd>M</kbd></span></div>
+        <div class="key-row"><span>Pause</span><span><kbd>Esc</kbd></span></div>
       </div>
     </div>
   </div>
@@ -475,23 +409,33 @@
     <div class="glass-panel modal-md">
       <div class="modal-head">
         <h2 class="modal-title">SETTINGS</h2>
-        <button type="button" class="btn-ghost btn-sm" data-close-modal="modal-settings">Close</button>
+        <button type="button" class="icon-close-btn" data-close-modal="modal-settings" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
       <div class="settings-list">
+        <div class="setting-row">
+          <span>Engine Sound</span>
+          <div class="seg-group" id="set-engine-mode">
+            <button type="button" data-engine="voice" class="seg-btn is-active">T1 Voice</button>
+            <button type="button" data-engine="synth" class="seg-btn">V10</button>
+          </div>
+        </div>
+
         <label class="setting-row">
-          <span>Engine & SFX Volume</span>
-          <input type="range" id="set-volume" min="0" max="100" value="72" />
+          <span>Volume</span>
+          <input type="range" id="set-volume" min="0" max="100" value="78" />
         </label>
 
         <label class="setting-row">
-          <span>Synthwave Pulse Music</span>
-          <input type="checkbox" id="set-music" />
-        </label>
-
-        <label class="setting-row">
-          <span>Night Race Mode <kbd>N</kbd></span>
+          <span>Night Mode</span>
           <input type="checkbox" id="set-night" />
+        </label>
+
+        <label class="setting-row">
+          <span>Rear Mirror</span>
+          <input type="checkbox" id="set-mirror" />
         </label>
 
         <label class="setting-row">
@@ -500,12 +444,17 @@
         </label>
 
         <label class="setting-row">
+          <span>Music</span>
+          <input type="checkbox" id="set-music" />
+        </label>
+
+        <label class="setting-row">
           <span>Reduced Motion</span>
           <input type="checkbox" id="set-reduced-motion" />
         </label>
 
         <div class="setting-row">
-          <span>Graphics Quality</span>
+          <span>Graphics</span>
           <div class="seg-group" id="set-quality">
             <button type="button" data-q="low" class="seg-btn">Low</button>
             <button type="button" data-q="auto" class="seg-btn is-active">Auto</button>
@@ -515,47 +464,33 @@
       </div>
 
       <div class="settings-io">
-        <span class="panel-kicker">CUSTOM DATA & REPLAYS</span>
-        <div class="io-row">
-          <button type="button" class="btn-ghost btn-sm" id="btn-import-json">Import Commits .JSON</button>
-          <button type="button" class="btn-ghost btn-sm" id="btn-open-replay">Open Replay .JSON</button>
-          <input type="file" id="file-import-json" accept=".json,application/json" class="hidden" />
-          <input type="file" id="file-open-replay" accept=".json,application/json" class="hidden" />
-        </div>
-      </div>
-
-      <div class="settings-foot">
-        <span class="mono-dim">T1 (Temir 1) · Built with Three.js & Vercel Blob · <a href="https://temr.dev" class="inline-link" target="_blank" rel="noopener">temr.dev</a></span>
+        <button type="button" class="btn-ghost btn-sm" id="btn-import-json">Import JSON</button>
+        <button type="button" class="btn-ghost btn-sm" id="btn-open-replay">Open Replay</button>
+        <input type="file" id="file-import-json" accept=".json,application/json" class="hidden" />
+        <input type="file" id="file-open-replay" accept=".json,application/json" class="hidden" />
       </div>
     </div>
   </div>
 
-  <!-- RACE A FRIEND MODAL -->
-  <div id="modal-friend" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Race a friend">
-    <div class="glass-panel modal-md">
+  <!-- SHARE MODAL -->
+  <div id="modal-friend" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Share">
+    <div class="glass-panel modal-sm">
       <div class="modal-head">
-        <h2 class="modal-title">RACE A FRIEND</h2>
-        <button type="button" class="btn-ghost btn-sm" data-close-modal="modal-friend">Close</button>
-      </div>
-      <p class="modal-sub">
-        Send a link to invite a friend onto this exact GitHub circuit — or finish a lap to embed your compressed 3D ghost car directly into the URL.
-      </p>
-
-      <div class="share-box">
-        <span class="panel-kicker" id="friend-link-label">CIRCUIT LINK</span>
-        <div class="share-url-row">
-          <input type="text" id="friend-url-input" readonly class="share-input" />
-          <button type="button" class="btn-primary btn-sm" id="btn-copy-friend-url">Copy</button>
-        </div>
+        <h2 class="modal-title">SHARE</h2>
+        <button type="button" class="icon-close-btn" data-close-modal="modal-friend" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
-      <p class="help-note" id="friend-ghost-note">
-        Complete a lap on this circuit to generate a ghost challenge link with live split deltas.
-      </p>
+      <div class="share-url-row">
+        <input type="text" id="friend-url-input" readonly class="share-input" />
+        <button type="button" class="btn-primary btn-sm" id="btn-copy-friend-url">Copy</button>
+      </div>
+      <p class="mono-dim share-note" id="friend-ghost-note">Circuit link ready</p>
     </div>
   </div>
 
-  <!-- TOAST NOTIFICATION -->
+  <!-- TOAST -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="/src/main.ts"></script>

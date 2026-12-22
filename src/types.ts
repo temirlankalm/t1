@@ -102,6 +102,7 @@ export type GamePhase = 'landing' | 'prerace' | 'countdown' | 'racing' | 'paused
 
 export interface GameSettings {
   sfxVolume: number; // 0..1
+  engineMode: 'voice' | 'synth';
   musicEnabled: boolean;
   nightMode: boolean;
   reducedMotion: boolean;
@@ -189,10 +190,17 @@ export interface CarState {
   handbrake: boolean;
   drifting: boolean;
   driftIntensity: number; // 0..1
-  gear: number; // 1..6 (0 = R)
+  gear: number; // 1..8 (0 = R)
   rpm: number; // 0..1 normalized
+  longG: number; // longitudinal acceleration G (+accel / -brake)
+  latG: number; // lateral cornering G
+  brakeTemp: number; // 0..1 glowing carbon brake disc heat
+  shiftFlash: number; // 0..1 exhaust backfire pulse on shifts
+  drsOpen: number; // 0..1 smooth animated DRS wing flap angle
+  kerbPhase: number; // high-freq suspension bounce phase on kerbs
   railHitCooldown: number;
   railHitTimer: number; // >0 shows "rail contact" HUD badge
+  railHitSide: number; // -1 left or +1 right for spark emission
   railHits: number;
   topSpeedKmh: number;
   wheelSpin: number;
