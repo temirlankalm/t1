@@ -223,22 +223,18 @@ export function buildFormulaCar(isGhost = false): FormulaCarRig {
   rearWingMain.castShadow = !isGhost;
   chassisGroup.add(rearWingMain);
 
-  const rearWingUpper = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.26, 0.06), isGhost ? crimsonMat : carbonMat);
-  rearWingUpper.position.set(0, 1.1, -2.14);
-  rearWingUpper.rotation.x = -0.18;
+  const rearWingUpper = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 0.06), isGhost ? crimsonMat : carbonMat);
+  rearWingUpper.position.set(0, 1.11, -2.12);
   rearWingUpper.castShadow = !isGhost;
   chassisGroup.add(rearWingUpper);
 
   if (!isGhost && rearWingTex) {
-    const wingPlateMat = new THREE.MeshStandardMaterial({
+    const wingPlateMat = new THREE.MeshBasicMaterial({
       map: rearWingTex,
-      roughness: 0.36,
-      metalness: 0.16,
     });
-    const wingPlate = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.25), wingPlateMat);
-    wingPlate.position.set(0, 1.1, -2.175);
+    const wingPlate = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.26), wingPlateMat);
+    wingPlate.position.set(0, 1.11, -2.155);
     wingPlate.rotation.y = Math.PI;
-    wingPlate.rotation.x = 0.18;
     chassisGroup.add(wingPlate);
   }
 
