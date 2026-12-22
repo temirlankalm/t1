@@ -140,6 +140,43 @@ export interface LapRecord {
   replay?: ReplayPayload;
 }
 
+export interface LeaderboardEntry {
+  id: string;
+  circuit: string;
+  driverName: string;
+  timeMs: number;
+  topKmh: number;
+  hits: number;
+  sectors: [number, number, number, number];
+  trackLengthM: number;
+  dateIso: string;
+  ghostHash?: string | null;
+}
+
+export interface PopularCircuit {
+  circuit: string;
+  runs: number;
+}
+
+export interface LeaderboardResponse {
+  circuit: string;
+  todayRecord: LeaderboardEntry | null;
+  bestRecord: LeaderboardEntry | null;
+  circuitRecords: LeaderboardEntry[];
+  globalTop: LeaderboardEntry[];
+  recentRuns: LeaderboardEntry[];
+  popularCircuits: PopularCircuit[];
+  storage: string;
+}
+
+export interface SubmitRecordResult {
+  saved: boolean;
+  improved: boolean;
+  rank: number;
+  entry: LeaderboardEntry;
+  leaderboard: LeaderboardResponse;
+}
+
 export interface CarState {
   s: number; // track progress in meters (0..totalLength)
   lat: number; // lateral offset from centerline (m)

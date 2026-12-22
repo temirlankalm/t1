@@ -28,6 +28,7 @@ export interface HudTelemetrySnapshot {
   deltaMs: number | null;
   currentDayIndex: number;
   activeBridgeIndex: number;
+  zoneLabel: string;
   nextTurn: {
     number: number;
     distanceM: number;
@@ -56,6 +57,73 @@ interface SmokeParticle {
   active: boolean;
 }
 
+/**
+ * Generates a realistic Mediterranean coastal reflection cubemap via PMREMGenerator
+ * so clearcoat F1 paintwork, chrome exhausts, and emerald glass skyscrapers reflect sunlit sky & sea.
+ */
+function buildCoastalEnvTexture(renderer: THREE.WebGLRenderer, night: boolean): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+
+  // Sky / sea gradient sphere
+  const domeGeo = new THREE.SphereGeometry(60, 24, 16);
+  const domeMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: { uNight: { value: night ? 1 : 0 } },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uNight;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 dayTop = vec3(0.24, 0.56, 0.85);
+        vec3 dayHor = vec3(1.0, 0.96, 0.86);
+        vec3 dayBot = vec3(0.10, 0.44, 0.48);
+
+        vec3 nightTop = vec3(0.05, 0.10, 0.22);
+        vec3 nightHor = vec3(0.14, 0.26, 0.42);
+        vec3 nightBot = vec3(0.03, 0.08, 0.14);
+
+        vec3 topC = mix(dayTop, nightTop, uNight);
+        vec3 horC = mix(dayHor, nightHor, uNight);
+        vec3 botC = mix(dayBot, nightBot, uNight);
+
+        vec3 col = d.y >= 0.0
+          ? mix(horC, topC, pow(d.y, 0.65))
+          : mix(horC * 0.75, botC, pow(-d.y, 0.5));
+
+        // Crisp bright studio/sun reflection lobes for clearcoat car specular highlights
+        vec3 sunDir = normalize(vec3(0.62, 0.42, 0.7));
+        float sunSpec = pow(max(0.0, dot(d, sunDir)), 28.0);
+        col += mix(vec3(2.8, 2.55, 2.1), vec3(0.8, 1.35, 2.0), uNight) * sunSpec;
+
+        // Secondary soft fill band for sleek curved bodywork reflections
+        vec3 fillDir = normalize(vec3(-0.7, 0.55, -0.45));
+        float fillSpec = pow(max(0.0, dot(d, fillDir)), 10.0);
+        col += mix(vec3(0.65, 0.85, 0.95), vec3(0.25, 0.45, 0.7), uNight) * fillSpec;
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const dome = new THREE.Mesh(domeGeo, domeMat);
+  envScene.add(dome);
+
+  const rt = pmrem.fromScene(envScene, 0.03);
+  domeGeo.dispose();
+  domeMat.dispose();
+  pmrem.dispose();
+  return rt.texture;
+}
+
 export class T1RaceEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -64,6 +132,8 @@ export class T1RaceEngine {
   private mirrorCamera: THREE.PerspectiveCamera;
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
+  private envDayTex: THREE.Texture;
+  private envNightTex: THREE.Texture;
 
   private world: BuiltCircuitWorld | null = null;
   private carRig: FormulaCarRig;
@@ -100,8 +170,10 @@ export class T1RaceEngine {
   private camShake = 0;
   private orbitAngle = 0;
   private mapOrbitYaw = 0.55;
-  private mapOrbitPitch = 0.92;
+  private mapOrbitPitch = 0.86;
   private mapOrbitZoom = 1.0;
+  private mapTarget = new THREE.Vector3();
+  private mapTargetDesired = new THREE.Vector3();
   private mapDragging = false;
   private mapLastX = 0;
   private mapLastY = 0;
@@ -115,6 +187,7 @@ export class T1RaceEngine {
   private rafId = 0;
   private lastFrameTime = 0;
   private hudThrottle = 0;
+  private exhaustHot = 0;
 
   constructor(container: HTMLElement, settings: GameSettings, callbacks: EngineCallbacks) {
     this.container = container;
@@ -125,7 +198,7 @@ export class T1RaceEngine {
     this.audio.setMusicEnabled(settings.musicEnabled);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 6500);
+    this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 6500);
     this.mirrorCamera = new THREE.PerspectiveCamera(58, 2.8, 0.3, 1400);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -139,26 +212,30 @@ export class T1RaceEngine {
     this.renderer.domElement.className = 't1-canvas';
     this.container.appendChild(this.renderer.domElement);
 
-    // Lighting
-    this.hemiLight = new THREE.HemisphereLight(0xf6f5f4, 0xcbc7c5, 1.15);
+    // Pre-generate PMREM coastal sky environment maps for car clearcoat & skyscraper glass reflections
+    this.envDayTex = buildCoastalEnvTexture(this.renderer, false);
+    this.envNightTex = buildCoastalEnvTexture(this.renderer, true);
+
+    // Mediterranean Coastal Lighting
+    this.hemiLight = new THREE.HemisphereLight(0x9cd6f0, 0x266564, 1.12);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfffaf2, 1.45);
-    this.sunLight.position.set(160, 260, 120);
+    this.sunLight = new THREE.DirectionalLight(0xfff5e2, 2.15);
+    this.sunLight.position.set(140, 190, 160);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 900;
-    const d = 140;
+    const d = 135;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.00045;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Player car & Ghost car
+    // Player car & Cyan translucent Ghost car
     this.carRig = buildFormulaCar(false);
     this.scene.add(this.carRig.root);
 
@@ -167,11 +244,11 @@ export class T1RaceEngine {
     this.scene.add(this.ghostRig.root);
 
     // Year Map vertical car beacon
-    const beaconGeo = new THREE.CylinderGeometry(1.4, 3.2, 160, 12);
+    const beaconGeo = new THREE.CylinderGeometry(1.5, 3.6, 175, 12);
     const beaconMat = new THREE.MeshBasicMaterial({
-      color: 0x873033,
+      color: 0xea3829,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
     });
     this.mapBeacon = new THREE.Mesh(beaconGeo, beaconMat);
     this.mapBeacon.visible = false;
@@ -181,7 +258,7 @@ export class T1RaceEngine {
     const smokeGeo = new THREE.SphereGeometry(0.45, 7, 7);
     for (let i = 0; i < 48; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xe9e7e6,
+        color: 0xf1f5f9,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -227,7 +304,7 @@ export class T1RaceEngine {
       this.mapLastX = e.clientX;
       this.mapLastY = e.clientY;
       this.mapOrbitYaw -= dx * 0.0065;
-      this.mapOrbitPitch = THREE.MathUtils.clamp(this.mapOrbitPitch + dy * 0.0055, 0.28, 1.48);
+      this.mapOrbitPitch = THREE.MathUtils.clamp(this.mapOrbitPitch + dy * 0.0055, 0.24, 1.48);
     });
     const endDrag = () => {
       this.mapDragging = false;
@@ -239,7 +316,7 @@ export class T1RaceEngine {
       (e) => {
         if (!this.yearMapOpen) return;
         e.preventDefault();
-        this.mapOrbitZoom = THREE.MathUtils.clamp(this.mapOrbitZoom + e.deltaY * 0.0008, 0.45, 2.0);
+        this.mapOrbitZoom = THREE.MathUtils.clamp(this.mapOrbitZoom + e.deltaY * 0.0008, 0.35, 2.0);
       },
       { passive: false }
     );
@@ -286,13 +363,16 @@ export class T1RaceEngine {
     this.world = buildCircuitWorld(track, this.settings.nightMode);
     this.scene.add(this.world.group);
 
+    this.mapTarget.set(track.bounds.center.x, 14, track.bounds.center.z);
+    this.mapTargetDesired.copy(this.mapTarget);
+
     this.resetCarToGrid();
     this.applyTheme(this.settings.nightMode);
 
-    // Snap camera nicely to track start
+    // Snap camera gracefully behind car at grid
     const sp = sampleTrackAt(track, 0);
-    this.camPosSmooth.copy(sp.pos).addScaledVector(sp.tangent, -18).addScaledVector(sp.up, 8);
-    this.camLookSmooth.copy(sp.pos).addScaledVector(sp.tangent, 25);
+    this.camPosSmooth.copy(sp.pos).addScaledVector(sp.tangent, -8).addScaledVector(sp.up, 3.2);
+    this.camLookSmooth.copy(sp.pos).addScaledVector(sp.tangent, 18).addScaledVector(sp.up, 1.4);
   }
 
   public setGhost(ghost: ReplayPayload | null): void {
@@ -322,45 +402,43 @@ export class T1RaceEngine {
 
   public applyTheme(nightMode: boolean): void {
     this.settings.nightMode = nightMode;
-    const skyColor = nightMode ? 0x15181d : 0xefeeee;
+
+    // Seamless coastal mist matching ocean horizon shader
+    const fogColor = nightMode ? 0x0b1523 : 0xd6e0d4;
     const fogDensity = this.yearMapOpen
       ? nightMode
-        ? 0.00028
-        : 0.00022
+        ? 0.0002
+        : 0.00014
       : nightMode
-        ? 0.0022
-        : 0.00145;
-    this.scene.background = new THREE.Color(skyColor);
-    this.scene.fog = new THREE.FogExp2(skyColor, fogDensity);
+        ? 0.00088
+        : 0.00056;
+
+    this.scene.background = new THREE.Color(fogColor);
+    this.scene.fog = new THREE.FogExp2(fogColor, fogDensity);
+    this.scene.environment = nightMode ? this.envNightTex : this.envDayTex;
+    this.renderer.toneMappingExposure = nightMode ? 1.0 : 1.04;
 
     if (nightMode) {
-      this.hemiLight.color.setHex(0x4f5a70);
-      this.hemiLight.groundColor.setHex(0x161a20);
-      this.hemiLight.intensity = 0.72;
-      this.sunLight.color.setHex(0xc9d5f0);
-      this.sunLight.intensity = 0.65;
+      this.hemiLight.color.setHex(0x4b6a96);
+      this.hemiLight.groundColor.setHex(0x0c1824);
+      this.hemiLight.intensity = 0.85;
+      this.sunLight.color.setHex(0xa8ccff);
+      this.sunLight.intensity = 1.05;
     } else {
-      this.hemiLight.color.setHex(0xf6f5f4);
-      this.hemiLight.groundColor.setHex(0xcbc8c6);
-      this.hemiLight.intensity = 1.2;
-      this.sunLight.color.setHex(0xfffaf2);
-      this.sunLight.intensity = 1.45;
+      this.hemiLight.color.setHex(0x96cef0);
+      this.hemiLight.groundColor.setHex(0x1f5956);
+      this.hemiLight.intensity = 0.96;
+      this.sunLight.color.setHex(0xfff4df);
+      this.sunLight.intensity = 1.85;
     }
 
     if (this.world) {
-      (this.world.waterMesh.material as THREE.MeshStandardMaterial).color.setHex(
-        nightMode ? 0x0d1219 : 0xdadce0
-      );
-      this.world.groundMat.color.setHex(nightMode ? 0x1a1e24 : 0xe7e5e4);
-      this.world.towerMat.emissive.setHex(nightMode ? 0x2c323c : 0x000000);
-      this.world.towerMat.emissiveIntensity = nightMode ? 0.55 : 0;
-      this.world.towerAccentMat.emissiveIntensity = nightMode ? 0.75 : 0.1;
-      this.world.cableMat.emissiveIntensity = nightMode ? 0.8 : 0.14;
+      this.world.applyNightMode(nightMode);
     }
 
     // Car headlights in night mode
     this.carRig.headlights.forEach((l) => {
-      l.intensity = nightMode ? 280 : 0;
+      l.intensity = nightMode ? 360 : 0;
     });
     this.carRig.headlightGlows.forEach((g) => {
       g.visible = nightMode;
@@ -431,6 +509,9 @@ export class T1RaceEngine {
         this.carRig.root.position,
         this.carRig.root.quaternion
       );
+      const sp = sampleTrackAt(this.track, 0);
+      this.camPosSmooth.copy(sp.pos).addScaledVector(sp.tangent, -5.2).addScaledVector(sp.up, 2.05);
+      this.camLookSmooth.copy(sp.pos).addScaledVector(sp.tangent, 16).addScaledVector(sp.up, 1.15);
     }
   }
 
@@ -467,9 +548,38 @@ export class T1RaceEngine {
   public toggleYearMap(forceState?: boolean): boolean {
     this.yearMapOpen = forceState !== undefined ? forceState : !this.yearMapOpen;
     this.mapBeacon.visible = this.yearMapOpen;
+    if (this.yearMapOpen && this.track) {
+      this.mapTargetDesired.set(this.track.bounds.center.x, 14, this.track.bounds.center.z);
+      this.mapOrbitZoom = 1.0;
+    }
     this.applyTheme(this.settings.nightMode);
     this.emitHud();
     return this.yearMapOpen;
+  }
+
+  public focusMapOverview(): void {
+    if (!this.track) return;
+    this.mapTargetDesired.set(this.track.bounds.center.x, 14, this.track.bounds.center.z);
+    this.mapOrbitZoom = 1.0;
+    this.mapOrbitPitch = 0.86;
+  }
+
+  public focusMapOnCar(): void {
+    if (!this.track) return;
+    this.mapTargetDesired.copy(this.carRig.root.position);
+    this.mapOrbitZoom = 0.42;
+    this.mapOrbitPitch = 0.62;
+  }
+
+  public focusMapOnPeak(): void {
+    if (!this.track || !this.track.towers.length) return;
+    let peak = this.track.towers[0];
+    for (const t of this.track.towers) {
+      if (t.height > peak.height) peak = t;
+    }
+    this.mapTargetDesired.set(peak.pos.x, peak.pos.y + peak.height * 0.45, peak.pos.z);
+    this.mapOrbitZoom = 0.48;
+    this.mapOrbitPitch = 0.56;
   }
 
   public togglePause(): void {
@@ -503,7 +613,6 @@ export class T1RaceEngine {
       throttle = 1;
     }
 
-    // Touch controls overlay
     throttle = Math.max(throttle, this.touchInput.throttle);
     brake = Math.max(brake, this.touchInput.brake);
     if (Math.abs(this.touchInput.steer) > 0.05) steer = this.touchInput.steer;
@@ -521,9 +630,8 @@ export class T1RaceEngine {
       if (lt > 0.08) brake = Math.max(brake, lt);
       if (pad.buttons[0]?.pressed || pad.buttons[1]?.pressed) handbrake = true;
 
-      // Edge-triggered camera & reset buttons on gamepad
-      const b3 = !!pad.buttons[3]?.pressed; // Y/Triangle -> Camera
-      const b2 = !!pad.buttons[2]?.pressed; // X/Square -> Reset
+      const b3 = !!pad.buttons[3]?.pressed;
+      const b2 = !!pad.buttons[2]?.pressed;
       if (b3 && !this.prevGamepadButtons[3]) this.cycleCamera();
       if (b2 && !this.prevGamepadButtons[2]) this.resetCarToCenterline();
       this.prevGamepadButtons[3] = b3;
@@ -546,8 +654,8 @@ export class T1RaceEngine {
     p.mesh.scale.setScalar(0.55 + intensity * 0.4);
     p.vel.set((Math.random() - 0.5) * 2.2, 1.4 + Math.random() * 1.3, (Math.random() - 0.5) * 2.2);
     const mat = p.mesh.material as THREE.MeshBasicMaterial;
-    mat.color.setHex(this.settings.nightMode ? 0x7b8390 : 0xe4e2e0);
-    mat.opacity = 0.42 * intensity;
+    mat.color.setHex(this.settings.nightMode ? 0x94a3b8 : 0xf1f5f9);
+    mat.opacity = 0.44 * intensity;
   }
 
   private updateSmoke(dt: number): void {
@@ -575,19 +683,21 @@ export class T1RaceEngine {
     wheelSpin: number,
     brake: number,
     throttle: number,
-    driftIntensity: number
+    driftIntensity: number,
+    rpm = 0.3
   ): void {
     if (!this.track) return;
     computeCarWorldTransform(this.track, s, lat, headingOffset, rig.root.position, rig.root.quaternion);
 
     // Subtle chassis pitch & roll suspension feel
     const pitch = (brake * 0.032 - throttle * 0.018) * (this.settings.reducedMotion ? 0.2 : 1);
-    const roll = (-steerAngle * 0.045 - driftIntensity * Math.sign(steerAngle || 1) * 0.025) * (this.settings.reducedMotion ? 0.2 : 1);
+    const roll =
+      (-steerAngle * 0.045 - driftIntensity * Math.sign(steerAngle || 1) * 0.028) *
+      (this.settings.reducedMotion ? 0.2 : 1);
     rig.chassisGroup.rotation.x += (pitch - rig.chassisGroup.rotation.x) * 0.18;
     rig.chassisGroup.rotation.z += (roll - rig.chassisGroup.rotation.z) * 0.18;
 
-    // Front wheel steering & spin
-    const visualSteer = -steerAngle * 0.42;
+    const visualSteer = -steerAngle * 0.44;
     rig.frontLeftPivot.rotation.y = visualSteer;
     rig.frontRightPivot.rotation.y = visualSteer;
     for (const w of rig.wheels) {
@@ -595,7 +705,16 @@ export class T1RaceEngine {
     }
 
     // Brake LED glow
-    rig.brakeLightMat.emissiveIntensity = brake > 0.1 ? 3.2 : 0.45;
+    rig.brakeLightMat.emissiveIntensity = brake > 0.1 ? 3.5 : 0.45;
+
+    // Hot titanium exhaust glow only at high redline RPM (>84%)
+    if (rig === this.carRig) {
+      const targetHot = Math.max(0, (rpm - 0.84) * 6.0) * (0.35 + throttle * 0.65);
+      this.exhaustHot += (targetHot - this.exhaustHot) * 0.18;
+      const cCool = new THREE.Color(0x141210);
+      const cHot = new THREE.Color(0xff5a1f);
+      rig.exhaustGlowMat.color.copy(cCool).lerp(cHot, THREE.MathUtils.clamp(this.exhaustHot, 0, 1));
+    }
   }
 
   private loop = (now: number): void => {
@@ -605,20 +724,26 @@ export class T1RaceEngine {
 
     if (!this.track) return;
 
-    // 1. Update simulation based on phase
+    // 1. Simulation step by phase
     if (this.phase === 'countdown') {
       this.countdownElapsed += dt;
-      const step = this.countdownElapsed < 0.9 ? 3 : this.countdownElapsed < 1.8 ? 2 : this.countdownElapsed < 2.7 ? 1 : 0;
+      const step =
+        this.countdownElapsed < 0.9
+          ? 3
+          : this.countdownElapsed < 1.8
+            ? 2
+            : this.countdownElapsed < 2.7
+              ? 1
+              : 0;
       if (step !== this.lastCountdownShown) {
         this.lastCountdownShown = step;
         this.audio.playCountdownTone(step === 0);
         this.callbacks.onCountdownStep(step);
       }
-      // Allow revving engine playfully on the start grid!
       const input = this.readDrivingInput();
-      const targetRpm = 0.18 + input.throttle * 0.7;
-      this.car.rpm += (targetRpm - this.car.rpm) * 0.14;
-      this.audio.updateTelemetry(this.car.rpm, input.throttle, 0, 0, false);
+      const targetRpm = 0.18 + input.throttle * 0.76;
+      this.car.rpm += (targetRpm - this.car.rpm) * 0.15;
+      this.audio.updateTelemetry(this.car.rpm, input.throttle, 0, 0, false, 1);
 
       if (this.countdownElapsed >= 2.75) {
         this.phase = 'racing';
@@ -631,7 +756,7 @@ export class T1RaceEngine {
       if (res.railHitIntensity > 0) {
         this.audio.playRailHit(res.railHitIntensity);
         if (!this.settings.reducedMotion) {
-          this.camShake = Math.max(this.camShake, 0.35 + res.railHitIntensity * 0.45);
+          this.camShake = Math.max(this.camShake, 0.34 + res.railHitIntensity * 0.44);
         }
       }
 
@@ -658,7 +783,8 @@ export class T1RaceEngine {
         this.car.wheelSpin,
         this.car.brake,
         this.car.throttle,
-        this.car.driftIntensity
+        this.car.driftIntensity,
+        this.car.rpm
       );
 
       // Update live 3D ghost car if present
@@ -675,20 +801,21 @@ export class T1RaceEngine {
             this.car.wheelSpin,
             gf.brake,
             0.6,
-            0
+            0,
+            0.6
           );
         }
       } else {
         this.ghostRig.root.visible = false;
       }
 
-      // Emit rear-tire drift smoke
+      // Rear-tire drift smoke
       if (this.car.driftIntensity > 0.16 && this.car.speed > 10) {
         this.smokeTimer += dt;
         if (this.smokeTimer > 0.032) {
           this.smokeTimer = 0;
-          const rearL = new THREE.Vector3(-0.95, 0.15, -1.55).applyMatrix4(this.carRig.root.matrixWorld);
-          const rearR = new THREE.Vector3(0.95, 0.15, -1.55).applyMatrix4(this.carRig.root.matrixWorld);
+          const rearL = new THREE.Vector3(-0.92, 0.15, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
+          const rearR = new THREE.Vector3(0.92, 0.15, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
           this.spawnSmoke(rearL, this.car.driftIntensity);
           this.spawnSmoke(rearR, this.car.driftIntensity);
         }
@@ -699,7 +826,8 @@ export class T1RaceEngine {
         this.car.throttle,
         Math.abs(this.car.speed) * 3.6,
         this.car.driftIntensity,
-        this.car.onKerb
+        this.car.onKerb,
+        this.car.gear
       );
 
       if (res.finishedLap) {
@@ -733,29 +861,39 @@ export class T1RaceEngine {
         this.car.lapProgress = THREE.MathUtils.clamp(rf.s / this.track.totalLength, 0, 1);
         this.car.wheelSpin += (rf.speed / 0.37) * dt;
         const kmh = Math.abs(rf.speed) * 3.6;
-        this.car.gear = Math.min(6, Math.max(1, Math.floor(kmh / 44) + 1));
-        this.car.rpm = 0.35 + ((kmh % 46) / 46) * 0.58;
-        this.updateCarVisuals(this.carRig, rf.s, rf.lat, rf.yawOff, rf.steer, this.car.wheelSpin, rf.brake, 0.8, 0);
-        this.audio.updateTelemetry(this.car.rpm, 0.7, kmh, 0, false);
+        this.car.gear = Math.min(7, Math.max(1, Math.floor(kmh / 40) + 1));
+        this.car.rpm = 0.38 + ((kmh % 42) / 42) * 0.56;
+        this.updateCarVisuals(
+          this.carRig,
+          rf.s,
+          rf.lat,
+          rf.yawOff,
+          rf.steer,
+          this.car.wheelSpin,
+          rf.brake,
+          0.8,
+          0,
+          this.car.rpm
+        );
+        this.audio.updateTelemetry(this.car.rpm, 0.72, kmh, 0, false, this.car.gear);
       }
     }
 
     this.updateSmoke(dt);
 
-    // Move directional shadow frustum with the car so shadows stay razor sharp across the 5km circuit
+    // Move directional sun shadow frustum with the car aligned to sky sunDir (0.62, 0.34, 0.7)
     this.sunLight.position.set(
-      this.carRig.root.position.x + 110,
-      this.carRig.root.position.y + 190,
-      this.carRig.root.position.z + 90
+      this.carRig.root.position.x + 140,
+      this.carRig.root.position.y + 185,
+      this.carRig.root.position.z + 158
     );
     this.sunLight.target.position.copy(this.carRig.root.position);
     this.sunLight.target.updateMatrixWorld();
 
-    // Update Year Map beacon position
     if (this.yearMapOpen) {
       this.mapBeacon.position.set(
         this.carRig.root.position.x,
-        this.carRig.root.position.y + 80,
+        this.carRig.root.position.y + 88,
         this.carRig.root.position.z
       );
     }
@@ -763,7 +901,12 @@ export class T1RaceEngine {
     // 2. Update Camera
     this.updateCamera(dt);
 
-    // 3. Render Main View + Optional Rear-View Mirror PIP
+    // 3. Animate procedural sky dome clouds, turquoise ocean waves, and sailboats
+    if (this.world) {
+      this.world.updateAnimation(now * 0.001, this.camera.position);
+    }
+
+    // 4. Render Main View + Optional Rear-View Mirror PIP
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setScissorTest(false);
@@ -776,7 +919,7 @@ export class T1RaceEngine {
       (this.phase === 'racing' || this.phase === 'countdown') &&
       w >= 640
     ) {
-      const mw = Math.min(260, Math.round(w * 0.2));
+      const mw = Math.min(256, Math.round(w * 0.2));
       const mh = Math.round(mw * 0.34);
       const mx = Math.round((w - mw) * 0.5);
       const my = h - mh - 18;
@@ -785,9 +928,9 @@ export class T1RaceEngine {
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.carRig.root.quaternion);
       const rearPos = this.carRig.root.position
         .clone()
-        .addScaledVector(up, 1.35)
-        .addScaledVector(forward, -0.5);
-      const rearLook = rearPos.clone().addScaledVector(forward, -40).addScaledVector(up, 0.4);
+        .addScaledVector(up, 1.38)
+        .addScaledVector(forward, -0.45);
+      const rearLook = rearPos.clone().addScaledVector(forward, -42).addScaledVector(up, 0.45);
 
       this.mirrorCamera.aspect = mw / mh;
       this.mirrorCamera.updateProjectionMatrix();
@@ -803,7 +946,7 @@ export class T1RaceEngine {
       this.renderer.setScissorTest(false);
     }
 
-    // 4. Emit HUD state (~30 Hz for smooth crisp telemetry without DOM thrashing)
+    // 5. Emit HUD state (~30 Hz)
     this.hudThrottle += dt;
     if (this.hudThrottle >= 0.032) {
       this.hudThrottle = 0;
@@ -815,46 +958,46 @@ export class T1RaceEngine {
     if (!this.track) return;
 
     if (this.yearMapOpen) {
-      // Interactive 3D orbital Year Circuit Map overview
       if (!this.mapDragging && !this.settings.reducedMotion) {
-        this.mapOrbitYaw += dt * 0.09;
+        this.mapOrbitYaw += dt * 0.08;
       }
-      const dist = Math.max(520, this.track.bounds.radius * 2.15) * this.mapOrbitZoom;
-      const cx = this.track.bounds.center.x;
-      const cz = this.track.bounds.center.z;
-      const camX = cx + Math.cos(this.mapOrbitYaw) * Math.cos(this.mapOrbitPitch) * dist;
-      const camY = Math.sin(this.mapOrbitPitch) * dist + 40;
-      const camZ = cz + Math.sin(this.mapOrbitYaw) * Math.cos(this.mapOrbitPitch) * dist;
+      this.mapTarget.lerp(this.mapTargetDesired, 1 - Math.exp(-8 * dt));
+      const dist = Math.max(480, this.track.bounds.radius * 2.05) * this.mapOrbitZoom;
+      const camX = this.mapTarget.x + Math.cos(this.mapOrbitYaw) * Math.cos(this.mapOrbitPitch) * dist;
+      const camY = Math.max(25, this.mapTarget.y + Math.sin(this.mapOrbitPitch) * dist + 30);
+      const camZ = this.mapTarget.z + Math.sin(this.mapOrbitYaw) * Math.cos(this.mapOrbitPitch) * dist;
 
       this.camera.fov += (46 - this.camera.fov) * 0.1;
       this.camera.updateProjectionMatrix();
       this.camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.14);
       this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(cx, 12, cz);
+      this.camera.lookAt(this.mapTarget);
       return;
     }
 
     if (this.phase === 'landing' || this.phase === 'prerace') {
-      // Cinematic editorial showcase sweeping gently around the car & city skyline
-      this.orbitAngle += dt * (this.settings.reducedMotion ? 0.02 : 0.14);
-      const sp = sampleTrackAt(this.track, 0);
-      const r = this.phase === 'prerace' ? 11.5 : 17.5;
-      const angle = this.phase === 'prerace' ? Math.PI + 0.55 + Math.sin(this.orbitAngle) * 0.18 : this.orbitAngle;
+      // Dramatic sunlit coastal flyover gliding over the start straight, skyline, and F1 car
+      this.orbitAngle += dt * (this.settings.reducedMotion ? 0.015 : 0.14);
+      const sp = sampleTrackAt(this.track, this.phase === 'landing' ? 18 : 0);
+      const isLanding = this.phase === 'landing';
 
-      const offsetRight = Math.sin(angle) * r;
-      const offsetBack = Math.cos(angle) * r;
-      const targetPos = sp.pos
-        .clone()
-        .addScaledVector(sp.right, offsetRight)
-        .addScaledVector(sp.tangent, offsetBack)
-        .addScaledVector(sp.up, this.phase === 'prerace' ? 3.2 : 6.4);
+      const targetPos = isLanding
+        ? sp.pos
+            .clone()
+            .addScaledVector(sp.tangent, -24 + Math.sin(this.orbitAngle * 0.8) * 6)
+            .addScaledVector(sp.right, 10 + Math.cos(this.orbitAngle * 0.6) * 5)
+            .addScaledVector(sp.up, 7.2 + Math.sin(this.orbitAngle * 0.5) * 1.4)
+        : sp.pos
+            .clone()
+            .addScaledVector(sp.tangent, -7.2 + Math.sin(this.orbitAngle) * 1.8)
+            .addScaledVector(sp.right, 3.6 + Math.cos(this.orbitAngle) * 1.8)
+            .addScaledVector(sp.up, 2.55);
 
-      const lookAt = sp.pos
-        .clone()
-        .addScaledVector(sp.tangent, this.phase === 'prerace' ? 3 : 16)
-        .addScaledVector(sp.up, 2.2);
+      const lookAt = isLanding
+        ? sp.pos.clone().addScaledVector(sp.tangent, 38).addScaledVector(sp.up, 4.2)
+        : sp.pos.clone().addScaledVector(sp.tangent, 6).addScaledVector(sp.up, 1.35);
 
-      this.camera.fov += (56 - this.camera.fov) * 0.08;
+      this.camera.fov += ((isLanding ? 58 : 54) - this.camera.fov) * 0.08;
       this.camera.updateProjectionMatrix();
       this.camera.position.lerp(targetPos, 0.06);
       this.camera.up.set(0, 1, 0);
@@ -862,7 +1005,7 @@ export class T1RaceEngine {
       return;
     }
 
-    // Active Driving / Countdown / Replay / Finished Cameras
+    // Active Racing / Countdown / Replay / Finished Cameras
     const carPos = this.carRig.root.position;
     const carQuat = this.carRig.root.quaternion;
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(carQuat);
@@ -870,73 +1013,70 @@ export class T1RaceEngine {
     const right = new THREE.Vector3(-1, 0, 0).applyQuaternion(carQuat);
 
     const speedKmh = Math.abs(this.car.speed) * 3.6;
-    const speedRatio = THREE.MathUtils.clamp(speedKmh / 265, 0, 1);
+    const speedRatio = THREE.MathUtils.clamp(speedKmh / 275, 0, 1);
 
-    let targetFov = 61 + speedRatio * 14 + (this.car.drsActive ? 2.5 : 0);
-    if (this.settings.reducedMotion) targetFov = 62;
+    let targetFov = 64 + speedRatio * 17 + (this.car.drsActive ? 3.2 : 0);
+    if (this.settings.reducedMotion) targetFov = 64;
 
     if (this.phase === 'finished') {
-      // Celebratory slow orbit around finished car
-      this.orbitAngle += dt * 0.45;
+      this.orbitAngle += dt * 0.42;
       const desired = carPos
         .clone()
-        .add(new THREE.Vector3(Math.cos(this.orbitAngle) * 11, 4.2, Math.sin(this.orbitAngle) * 11));
+        .add(new THREE.Vector3(Math.cos(this.orbitAngle) * 8.5, 3.1, Math.sin(this.orbitAngle) * 8.5));
       this.camera.position.lerp(desired, 0.06);
       this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(carPos.x, carPos.y + 1.0, carPos.z);
+      this.camera.lookAt(carPos.x, carPos.y + 0.95, carPos.z);
       return;
     }
 
     if (this.cameraMode === 'cockpit') {
-      // F1 Broadcast T-Cam directly above the crimson halo
-      const desired = carPos.clone().addScaledVector(up, 1.38).addScaledVector(forward, -0.25);
-      const look = carPos.clone().addScaledVector(forward, 34).addScaledVector(up, 0.75);
+      // Broadcast T-Cam directly above the Halo
+      const desired = carPos.clone().addScaledVector(up, 1.36).addScaledVector(forward, -0.22);
+      const look = carPos.clone().addScaledVector(forward, 36).addScaledVector(up, 0.75);
       this.camera.position.copy(desired);
       this.camera.up.copy(up);
       this.camera.lookAt(look);
       targetFov += 4;
     } else if (this.cameraMode === 'bumper') {
-      // Low nose-tip sensation of speed
-      const desired = carPos.clone().addScaledVector(up, 0.72).addScaledVector(forward, 2.25);
-      const look = carPos.clone().addScaledVector(forward, 42).addScaledVector(up, 0.65);
+      const desired = carPos.clone().addScaledVector(up, 0.7).addScaledVector(forward, 2.3);
+      const look = carPos.clone().addScaledVector(forward, 44).addScaledVector(up, 0.65);
       this.camera.position.copy(desired);
       this.camera.up.copy(up);
       this.camera.lookAt(look);
       targetFov += 6;
     } else {
-      // Signature responsive chase camera
-      const followDist = 7.4 + speedRatio * 1.45;
-      const followHeight = 2.85 + speedRatio * 0.25;
-      const lateralLook = this.car.steerAngle * 1.15;
+      // Punchy git.gp chase camera looking slightly over rear wing to reveal sculpted F1 bodywork, halo & front slicks
+      const followDist = 5.15 + speedRatio * 1.1;
+      const followHeight = 2.38 + speedRatio * 0.22;
+      const lateralLook = this.car.steerAngle * 0.95;
 
       const desiredPos = carPos
         .clone()
         .addScaledVector(forward, -followDist)
         .addScaledVector(up, followHeight)
-        .addScaledVector(right, lateralLook * 0.45);
+        .addScaledVector(right, lateralLook * 0.35);
 
       const desiredLook = carPos
         .clone()
-        .addScaledVector(forward, 18)
-        .addScaledVector(up, 1.25)
-        .addScaledVector(right, lateralLook * 0.85);
+        .addScaledVector(forward, 15.5)
+        .addScaledVector(up, 1.02)
+        .addScaledVector(right, lateralLook * 0.72);
 
-      const smooth = 1 - Math.exp(-12 * dt);
+      const smooth = 1 - Math.exp(-13 * dt);
       this.camPosSmooth.lerp(desiredPos, smooth);
-      this.camLookSmooth.lerp(desiredLook, 1 - Math.exp(-16 * dt));
+      this.camLookSmooth.lerp(desiredLook, 1 - Math.exp(-17 * dt));
 
       this.camera.position.copy(this.camPosSmooth);
       this.camera.up.lerp(up, 0.14).normalize();
       this.camera.lookAt(this.camLookSmooth);
     }
 
-    // Impact shake + subtle kerb vibration
     if (this.camShake > 0.005) {
       this.camera.position.x += (Math.random() - 0.5) * this.camShake;
       this.camera.position.y += (Math.random() - 0.5) * this.camShake * 0.7;
       this.camShake *= Math.exp(-9 * dt);
     } else if (this.car.onKerb && speedKmh > 40 && !this.settings.reducedMotion) {
-      this.camera.position.y += (Math.random() - 0.5) * 0.05;
+      this.camera.position.y += (Math.random() - 0.5) * 0.055;
     }
 
     this.camera.fov += (targetFov - this.camera.fov) * 0.12;
@@ -975,6 +1115,13 @@ export class T1RaceEngine {
         ? computeGhostDeltaMs(this.activeGhost, this.car.s, this.car.lapTimeMs)
         : null;
 
+    const day = this.track.profile.days[sp.dayIndex];
+    let zoneLabel = 'COASTAL';
+    if (sp.isBridge) zoneLabel = 'OPEN WATER';
+    else if (day && day.level >= 4) zoneLabel = 'PEAK COMMITS';
+    else if (day && day.level >= 2) zoneLabel = 'DOWNTOWN';
+    else if (day && day.level === 1) zoneLabel = 'HARBORFRONT';
+
     this.callbacks.onHudUpdate({
       phase: this.phase,
       speedKmh: Math.round(Math.abs(this.car.speed) * 3.6),
@@ -988,6 +1135,7 @@ export class T1RaceEngine {
       deltaMs,
       currentDayIndex: sp.dayIndex,
       activeBridgeIndex: sp.bridgeIndex,
+      zoneLabel,
       nextTurn: this.findUpcomingTurn(),
       countdownStep: this.lastCountdownShown,
       cameraMode: this.cameraMode,
@@ -1004,6 +1152,8 @@ export class T1RaceEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     this.audio.setEngineActive(false);
     this.audio.setMusicEnabled(false);
+    this.envDayTex.dispose();
+    this.envNightTex.dispose();
     if (this.world) this.world.dispose();
     this.renderer.dispose();
   }
