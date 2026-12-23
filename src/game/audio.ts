@@ -1,15 +1,38 @@
 /**
- * T1 Audio Engine — Custom User Voice F1 Engine + Realistic V10/Hybrid Synth Backup
- * - Loads the custom recorded T1 voice loops (/audio/t1-voice-low.mp3, t1-voice-high.mp3, t1-voice-shift.mp3)
- * - Seamlessly crossfades low/high vocal loops with RPM-tracked playbackRate + throttle load + warm sub-bass
- * - Fires vocal shift/launch bark + exhaust pops on gear shifts
- * - Also includes a full procedural V10/Hybrid synth selectable in Settings
- * - Realistic tire screech, serrated kerb bass rumble, high-speed aerodynamic wind, metallic sparks/rail impact
+ * T1 Audio Engine — Real Formula 1 Recordings (Default) + Custom T1 Voice + V10 Synth
+ * - Default ('real'): Authentic phase-locked Formula 1 engine recordings (CC BY-SA 3.0 Wikimedia Commons):
+ *     * Idle / Low RPM: 2008 McLaren-Mercedes MP4-23 V8 (/audio/f1-real-idle.mp3)
+ *     * Mid-RPM Full Throttle Roar: 2009 Scuderia Ferrari F60 V8 (/audio/f1-real-mid.mp3)
+ *     * High-RPM 19,000 RPM Scream: 2005 Red Bull-Cosworth RB1 V10 (/audio/f1-real-high.mp3)
+ *     * Upshift / Launch Snap: 2009 Scuderia Ferrari F60 (/audio/f1-real-shift.mp3)
+ *   Smooth 3-band equal-power RPM crossfade + gear-synced pitch tracking + throttle load EQ + overrun exhaust pops!
+ * - Optional ('voice'): Custom recorded user vocal F1 loops (/audio/t1-voice-*.mp3)
+ * - Optional ('synth'): Procedural V10/Hybrid synth backup
+ * - Plus realistic tire screech, serrated kerb bass thumps, high-speed aerodynamic wind & metallic Armco impact
  */
+export type EngineAudioMode = 'real' | 'voice' | 'synth';
+
 export class RaceAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+
+  // Real Formula 1 3-Band Engine buffers & live nodes
+  private realIdleBuf: AudioBuffer | null = null;
+  private realMidBuf: AudioBuffer | null = null;
+  private realHighBuf: AudioBuffer | null = null;
+  private realShiftBuf: AudioBuffer | null = null;
+  private realLoading = false;
+  private realLoaded = false;
+
+  private realIdleSrc: AudioBufferSourceNode | null = null;
+  private realMidSrc: AudioBufferSourceNode | null = null;
+  private realHighSrc: AudioBufferSourceNode | null = null;
+  private realIdleGain: GainNode | null = null;
+  private realMidGain: GainNode | null = null;
+  private realHighGain: GainNode | null = null;
+  private realBusGain: GainNode | null = null;
+  private realFilter: BiquadFilterNode | null = null;
 
   // Custom T1 Voice Engine buffers & live nodes
   private voiceLowBuf: AudioBuffer | null = null;
@@ -24,6 +47,8 @@ export class RaceAudioEngine {
   private voiceHighGain: GainNode | null = null;
   private voiceBusGain: GainNode | null = null;
   private voiceFilter: BiquadFilterNode | null = null;
+
+  // Shared subtle mechanical sub-bass body underneath sampled engines
   private subOsc: OscillatorNode | null = null;
   private subGain: GainNode | null = null;
 
@@ -37,11 +62,11 @@ export class RaceAudioEngine {
   private formantHigh: BiquadFilterNode | null = null;
   private engineBodyLp: BiquadFilterNode | null = null;
 
-  // Turbo spool layer
+  // High-RPM sequential transmission / turbo whine layer
   private turboOsc: OscillatorNode | null = null;
   private turboGain: GainNode | null = null;
 
-  // Tire screech / kerb / wind noise layers
+  // Tire screech / wind noise layers
   private tireFilter: BiquadFilterNode | null = null;
   private tireGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
@@ -51,7 +76,7 @@ export class RaceAudioEngine {
   private musicStep = 0;
 
   private volume = 0.78;
-  private engineMode: 'voice' | 'synth' = 'voice';
+  private engineMode: EngineAudioMode = 'real';
   private musicEnabled = false;
   private engineRunning = false;
   private mutedByVisibility = false;
@@ -94,21 +119,22 @@ export class RaceAudioEngine {
       this.masterGain.gain.value = this.mutedByVisibility ? 0 : this.volume;
 
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -12;
-      comp.knee.value = 18;
-      comp.ratio.value = 4;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.12;
+      comp.threshold.value = -11;
+      comp.knee.value = 16;
+      comp.ratio.value = 4.2;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.11;
 
       this.masterGain.connect(comp);
       comp.connect(this.ctx.destination);
 
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = 0.94;
+      this.sfxGain.gain.value = 0.95;
       this.sfxGain.connect(this.masterGain);
 
       this.setupEngineChain();
-      this.loadVoiceSamples();
+      if (this.engineMode === 'real') this.loadRealF1Samples();
+      else if (this.engineMode === 'voice') this.loadVoiceSamples();
     }
 
     if (this.ctx.state === 'suspended') {
@@ -117,20 +143,104 @@ export class RaceAudioEngine {
     return true;
   }
 
+  private async decodeAudioUrl(url: string): Promise<AudioBuffer | null> {
+    if (!this.ctx) return null;
+    try {
+      const res = await fetch(url);
+      if (!res.ok || !this.ctx) return null;
+      const arr = await res.arrayBuffer();
+      return await this.ctx.decodeAudioData(arr);
+    } catch {
+      return null;
+    }
+  }
+
+  private async loadRealF1Samples(): Promise<void> {
+    if (!this.ctx || this.realLoading || this.realLoaded) return;
+    this.realLoading = true;
+    try {
+      const [idle, mid, high, shift] = await Promise.all([
+        this.decodeAudioUrl('/audio/f1-real-idle.mp3'),
+        this.decodeAudioUrl('/audio/f1-real-mid.mp3'),
+        this.decodeAudioUrl('/audio/f1-real-high.mp3'),
+        this.decodeAudioUrl('/audio/f1-real-shift.mp3'),
+      ]);
+      this.realIdleBuf = idle;
+      this.realMidBuf = mid;
+      this.realHighBuf = high;
+      this.realShiftBuf = shift;
+      if (idle && mid && high) {
+        this.realLoaded = true;
+        this.startRealF1LoopNodes();
+      }
+    } finally {
+      this.realLoading = false;
+    }
+  }
+
+  private startRealF1LoopNodes(): void {
+    if (!this.ctx || !this.sfxGain || !this.realIdleBuf || !this.realMidBuf || !this.realHighBuf) return;
+    if (this.realIdleSrc) return;
+
+    this.realBusGain = this.ctx.createGain();
+    this.realBusGain.gain.value = 0.0001;
+
+    // Warm motorsport cabinet EQ + throttle-responsive lowpass
+    const presence = this.ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 950;
+    presence.Q.value = 1.2;
+    presence.gain.value = 2.8;
+
+    this.realFilter = this.ctx.createBiquadFilter();
+    this.realFilter.type = 'lowpass';
+    this.realFilter.frequency.value = 4600;
+    this.realFilter.Q.value = 0.85;
+
+    const sat = this.ctx.createWaveShaper();
+    sat.curve = this.makeExhaustSaturationCurve(1.32);
+    sat.oversample = '2x';
+
+    this.realIdleGain = this.ctx.createGain();
+    this.realIdleGain.gain.value = 0.85;
+    this.realMidGain = this.ctx.createGain();
+    this.realMidGain.gain.value = 0.0;
+    this.realHighGain = this.ctx.createGain();
+    this.realHighGain.gain.value = 0.0;
+
+    this.realIdleSrc = this.ctx.createBufferSource();
+    this.realIdleSrc.buffer = this.realIdleBuf;
+    this.realIdleSrc.loop = true;
+    this.realIdleSrc.playbackRate.value = 0.92;
+
+    this.realMidSrc = this.ctx.createBufferSource();
+    this.realMidSrc.buffer = this.realMidBuf;
+    this.realMidSrc.loop = true;
+    this.realMidSrc.playbackRate.value = 0.82;
+
+    this.realHighSrc = this.ctx.createBufferSource();
+    this.realHighSrc.buffer = this.realHighBuf;
+    this.realHighSrc.loop = true;
+    this.realHighSrc.playbackRate.value = 0.86;
+
+    this.realIdleSrc.connect(this.realIdleGain).connect(sat);
+    this.realMidSrc.connect(this.realMidGain).connect(sat);
+    this.realHighSrc.connect(this.realHighGain).connect(sat);
+    sat.connect(presence).connect(this.realFilter).connect(this.realBusGain).connect(this.sfxGain);
+
+    this.realIdleSrc.start();
+    this.realMidSrc.start();
+    this.realHighSrc.start();
+  }
+
   private async loadVoiceSamples(): Promise<void> {
     if (!this.ctx || this.voiceLoading || this.voiceLoaded) return;
     this.voiceLoading = true;
     try {
-      const loadOne = async (url: string): Promise<AudioBuffer | null> => {
-        const res = await fetch(url);
-        if (!res.ok || !this.ctx) return null;
-        const arr = await res.arrayBuffer();
-        return await this.ctx.decodeAudioData(arr);
-      };
       const [low, high, shift] = await Promise.all([
-        loadOne('/audio/t1-voice-low.mp3'),
-        loadOne('/audio/t1-voice-high.mp3'),
-        loadOne('/audio/t1-voice-shift.mp3'),
+        this.decodeAudioUrl('/audio/t1-voice-low.mp3'),
+        this.decodeAudioUrl('/audio/t1-voice-high.mp3'),
+        this.decodeAudioUrl('/audio/t1-voice-shift.mp3'),
       ]);
       this.voiceLowBuf = low;
       this.voiceHighBuf = high;
@@ -139,8 +249,6 @@ export class RaceAudioEngine {
         this.voiceLoaded = true;
         this.startVoiceLoopNodes();
       }
-    } catch {
-      // gracefully fall back to V10 synth if offline
     } finally {
       this.voiceLoading = false;
     }
@@ -158,7 +266,6 @@ export class RaceAudioEngine {
     this.voiceFilter.frequency.value = 3200;
     this.voiceFilter.Q.value = 0.9;
 
-    // Gentle motorsport warmth saturation on the voice bus
     const sat = this.ctx.createWaveShaper();
     sat.curve = this.makeExhaustSaturationCurve(1.45);
     sat.oversample = '2x';
@@ -184,21 +291,21 @@ export class RaceAudioEngine {
 
     this.voiceLowSrc.start();
     this.voiceHighSrc.start();
-
-    // Subtle deep mechanical sub-bass body underneath the vocal engine so it feels powerful
-    this.subOsc = this.ctx.createOscillator();
-    this.subOsc.type = 'triangle';
-    this.subOsc.frequency.value = 58;
-    this.subGain = this.ctx.createGain();
-    this.subGain.gain.value = 0.0001;
-    this.subOsc.connect(this.subGain).connect(this.sfxGain);
-    this.subOsc.start();
   }
 
   private setupEngineChain(): void {
     if (!this.ctx || !this.sfxGain) return;
 
-    // Procedural V10/Hybrid Synth Chain
+    // Shared deep mechanical sub-bass body for sampled engines
+    this.subOsc = this.ctx.createOscillator();
+    this.subOsc.type = 'triangle';
+    this.subOsc.frequency.value = 62;
+    this.subGain = this.ctx.createGain();
+    this.subGain.gain.value = 0.0001;
+    this.subOsc.connect(this.subGain).connect(this.sfxGain);
+    this.subOsc.start();
+
+    // Procedural V10/Hybrid Synth Chain (backup + selectable in Settings)
     const sum = this.ctx.createGain();
     sum.gain.value = 0.42;
 
@@ -268,7 +375,7 @@ export class RaceAudioEngine {
     this.oscOct.start();
     this.oscScream.start();
 
-    // High-RPM Turbocharger whistle
+    // High-RPM Turbo / Gearbox whine
     this.turboOsc = this.ctx.createOscillator();
     this.turboOsc.type = 'sine';
     this.turboOsc.frequency.value = 2600;
@@ -316,9 +423,11 @@ export class RaceAudioEngine {
     }
   }
 
-  public setEngineMode(mode: 'voice' | 'synth'): void {
+  public setEngineMode(mode: EngineAudioMode): void {
     this.engineMode = mode;
-    if (mode === 'voice' && this.ctx && !this.voiceLoaded) {
+    if (mode === 'real' && this.ctx && !this.realLoaded) {
+      this.loadRealF1Samples();
+    } else if (mode === 'voice' && this.ctx && !this.voiceLoaded) {
       this.loadVoiceSamples();
     }
   }
@@ -368,8 +477,9 @@ export class RaceAudioEngine {
     this.engineRunning = active;
     if (!active && this.ctx) {
       const now = this.ctx.currentTime;
-      this.engineGain?.gain.setTargetAtTime(0.0001, now, 0.07);
+      this.realBusGain?.gain.setTargetAtTime(0.0001, now, 0.07);
       this.voiceBusGain?.gain.setTargetAtTime(0.0001, now, 0.07);
+      this.engineGain?.gain.setTargetAtTime(0.0001, now, 0.07);
       this.subGain?.gain.setTargetAtTime(0.0001, now, 0.07);
       this.turboGain?.gain.setTargetAtTime(0.0001, now, 0.06);
       this.tireGain?.gain.setTargetAtTime(0.0001, now, 0.06);
@@ -381,8 +491,18 @@ export class RaceAudioEngine {
     if (!this.ctx || !this.sfxGain || this.mutedByVisibility) return;
     const now = this.ctx.currentTime;
 
-    // Trigger custom vocal shift bark in Voice mode!
-    if (this.engineMode === 'voice' && this.voiceShiftBuf) {
+    if (this.engineMode === 'real' && this.realShiftBuf) {
+      // Crisp real Ferrari F60 seamless gearbox shift / downshift blip
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.realShiftBuf;
+      src.playbackRate.value = upshift ? 0.96 + gear * 0.08 : 1.15 + gear * 0.06;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(upshift ? 0.28 : 0.34, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (upshift ? 0.18 : 0.28));
+      src.connect(g).connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + 0.32);
+    } else if (this.engineMode === 'voice' && this.voiceShiftBuf) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.voiceShiftBuf;
       src.playbackRate.value = upshift ? 0.92 + gear * 0.11 : 0.78 + gear * 0.08;
@@ -394,17 +514,17 @@ export class RaceAudioEngine {
       src.stop(now + 0.3);
     }
 
-    // Crisp mechanical exhaust bark
+    // Crisp mechanical exhaust ignition-cut pop
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(upshift ? 185 : 240, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.055);
-    g.gain.setValueAtTime(upshift ? 0.14 : 0.1, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    osc.frequency.setValueAtTime(upshift ? 195 : 265, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.05);
+    g.gain.setValueAtTime(upshift ? 0.16 : 0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
     osc.connect(g).connect(this.sfxGain);
     osc.start(now);
-    osc.stop(now + 0.065);
+    osc.stop(now + 0.06);
   }
 
   private playKerbThump(speedKmh: number): void {
@@ -435,23 +555,67 @@ export class RaceAudioEngine {
     const now = this.ctx.currentTime;
     const r = Math.max(0.08, Math.min(1.06, rpm));
 
-    // Gear upshift / downshift detection
-    if (gear !== this.lastGear && speedKmh > 32 && gear > 0 && this.lastGear > 0) {
+    // Gear upshift / downshift detection with realistic F1 ignition-cut ducking!
+    if (gear !== this.lastGear && speedKmh > 30 && gear > 0 && this.lastGear > 0) {
       this.playShiftPop(gear > this.lastGear, gear);
       if (gear > this.lastGear) {
-        this.engineGain?.gain.setValueAtTime(0.02, now);
+        this.realBusGain?.gain.setValueAtTime(0.05, now);
         this.voiceBusGain?.gain.setValueAtTime(0.08, now);
+        this.engineGain?.gain.setValueAtTime(0.02, now);
       }
     }
     this.lastGear = gear;
 
-    const useVoice = this.engineMode === 'voice' && this.voiceLoaded && this.voiceLowSrc && this.voiceHighSrc;
+    const useReal =
+      this.engineMode === 'real' &&
+      this.realLoaded &&
+      this.realIdleSrc &&
+      this.realMidSrc &&
+      this.realHighSrc;
+    const useVoice =
+      this.engineMode === 'voice' &&
+      this.voiceLoaded &&
+      this.voiceLowSrc &&
+      this.voiceHighSrc;
 
-    if (useVoice) {
-      // Mute synth oscillators cleanly while Voice Engine is active
+    if (useReal) {
+      // Mute other engine engines cleanly
+      this.voiceBusGain?.gain.setTargetAtTime(0.0001, now, 0.04);
       this.engineGain?.gain.setTargetAtTime(0.0001, now, 0.04);
 
-      // Pitch-track low & high vocal recordings smoothly across the entire rev band!
+      // Authentic 3-band F1 V8/V10 pitch tracking & smooth equal-power RPM crossfade!
+      const gearPitchBoost = Math.max(0, gear - 1) * 0.032;
+      const idleRate = 0.84 + r * 0.95 + gearPitchBoost * 0.4;
+      const midRate = 0.56 + Math.pow(r, 1.04) * 0.72 + gearPitchBoost * 0.55;
+      const highRate = 0.62 + Math.pow(r, 1.08) * 0.74 + gearPitchBoost * 0.65;
+
+      this.realIdleSrc!.playbackRate.setTargetAtTime(idleRate, now, 0.026);
+      this.realMidSrc!.playbackRate.setTargetAtTime(midRate, now, 0.026);
+      this.realHighSrc!.playbackRate.setTargetAtTime(highRate, now, 0.026);
+
+      // Smooth 3-zone weights: Idle (0.08..0.42) -> Mid Ferrari F60 V8 (0.28..0.78) -> High Cosworth V10 Scream (0.58..1.05)
+      const wIdle = Math.max(0, Math.min(1, 1 - (r - 0.16) / 0.34));
+      const wHigh = Math.max(0, Math.min(1, (r - 0.54) / 0.36));
+      const wMid = Math.max(0, 1 - wIdle * 0.85 - wHigh * 0.62);
+
+      // Equal-power sqrt weighting so total loudness never dips between bands
+      this.realIdleGain!.gain.setTargetAtTime(Math.sqrt(wIdle) * 0.78, now, 0.035);
+      this.realMidGain!.gain.setTargetAtTime(Math.sqrt(wMid) * 0.94, now, 0.035);
+      this.realHighGain!.gain.setTargetAtTime(Math.sqrt(wHigh) * 1.0, now, 0.035);
+
+      const load = 0.34 + throttle * 0.56 + r * 0.16;
+      this.realBusGain!.gain.setTargetAtTime(Math.min(0.82, load * 0.54), now, 0.038);
+      // Off-throttle deepens/muffles exhaust; full throttle opens screaming upper harmonics!
+      this.realFilter!.frequency.setTargetAtTime(1450 + r * 5800 + throttle * 4200, now, 0.045);
+
+      if (this.subOsc && this.subGain) {
+        this.subOsc.frequency.setTargetAtTime(52 + r * 128, now, 0.028);
+        this.subGain.gain.setTargetAtTime(0.04 + throttle * 0.065, now, 0.045);
+      }
+    } else if (useVoice) {
+      this.realBusGain?.gain.setTargetAtTime(0.0001, now, 0.04);
+      this.engineGain?.gain.setTargetAtTime(0.0001, now, 0.04);
+
       const gearOffset = Math.max(0, gear - 1) * 0.055;
       const lowRate = 0.66 + Math.pow(r, 1.05) * 0.88 + gearOffset * 0.45;
       const highRate = 0.80 + Math.pow(r, 1.12) * 1.12 + gearOffset * 0.6;
@@ -459,7 +623,6 @@ export class RaceAudioEngine {
       this.voiceLowSrc!.playbackRate.setTargetAtTime(lowRate, now, 0.032);
       this.voiceHighSrc!.playbackRate.setTargetAtTime(highRate, now, 0.032);
 
-      // Smooth equal-power crossfade from low growl -> high scream as RPM rises
       const blend = Math.max(0, Math.min(1, (r - 0.34) / 0.44));
       this.voiceLowGain!.gain.setTargetAtTime(Math.cos(blend * Math.PI * 0.5) * 0.95, now, 0.04);
       this.voiceHighGain!.gain.setTargetAtTime(Math.sin(blend * Math.PI * 0.5) * 1.0, now, 0.04);
@@ -468,7 +631,6 @@ export class RaceAudioEngine {
       this.voiceBusGain!.gain.setTargetAtTime(Math.min(0.88, load * 0.62), now, 0.045);
       this.voiceFilter!.frequency.setTargetAtTime(1600 + r * 3800 + throttle * 1600, now, 0.05);
 
-      // Subtle low mechanical rumble underneath
       if (this.subOsc && this.subGain) {
         this.subOsc.frequency.setTargetAtTime(48 + r * 115, now, 0.03);
         this.subGain.gain.setTargetAtTime(0.05 + throttle * 0.075, now, 0.05);
@@ -483,6 +645,7 @@ export class RaceAudioEngine {
       this.formantHigh &&
       this.engineBodyLp
     ) {
+      this.realBusGain?.gain.setTargetAtTime(0.0001, now, 0.04);
       this.voiceBusGain?.gain.setTargetAtTime(0.0001, now, 0.04);
       this.subGain?.gain.setTargetAtTime(0.0001, now, 0.04);
 
@@ -500,21 +663,22 @@ export class RaceAudioEngine {
       this.engineGain.gain.setTargetAtTime(loadGain, now, 0.04);
     }
 
-    // Subtle turbo whistle at high speed/RPM
+    // Subtle straight-cut F1 gearbox / turbo whine at high speed
     if (this.turboOsc && this.turboGain) {
-      const turboFreq = 2100 + r * 3300 + (speedKmh / 315) * 900;
+      const turboFreq = 2200 + r * 3400 + (speedKmh / 315) * 950;
       this.turboOsc.frequency.setTargetAtTime(turboFreq, now, 0.05);
-      const liftOffFlutter = this.prevThrottle > 0.6 && throttle < 0.2 ? 0.024 : 0;
-      const turboLevel = (r > 0.58 ? (r - 0.58) * (useVoice ? 0.025 : 0.05) * (0.4 + throttle * 0.6) : 0.0001) + liftOffFlutter;
+      const liftOffFlutter = this.prevThrottle > 0.6 && throttle < 0.2 ? 0.02 : 0;
+      const turboScale = useReal ? 0.022 : useVoice ? 0.025 : 0.05;
+      const turboLevel = (r > 0.56 ? (r - 0.56) * turboScale * (0.4 + throttle * 0.6) : 0.0001) + liftOffFlutter;
       this.turboGain.gain.setTargetAtTime(turboLevel, now, 0.05);
     }
     this.prevThrottle = throttle;
 
     // Tire screech in high-load drift / slip
     if (this.tireFilter && this.tireGain) {
-      const screech = Math.max(0, Math.min(1, driftIntensity)) * (speedKmh > 35 ? 1 : 0);
+      const screech = Math.max(0, Math.min(1, driftIntensity)) * (speedKmh > 30 ? 1 : 0);
       this.tireFilter.frequency.setTargetAtTime(1180 + screech * 760, now, 0.04);
-      this.tireGain.gain.setTargetAtTime(screech * 0.14, now, 0.04);
+      this.tireGain.gain.setTargetAtTime(screech * 0.15, now, 0.04);
     }
 
     // Rhythmic serrated apex kerb rumble pulses
@@ -526,7 +690,7 @@ export class RaceAudioEngine {
       }
     }
 
-    // Aerodynamic wind rush above 100 km/h
+    // Aerodynamic wind rush above 95 km/h
     if (this.windFilter && this.windGain) {
       const windNorm = Math.max(0, Math.min(1, (speedKmh - 85) / 230));
       this.windFilter.frequency.setTargetAtTime(340 + windNorm * 1350, now, 0.08);
@@ -549,7 +713,17 @@ export class RaceAudioEngine {
     osc.start(now);
     osc.stop(now + (isGo ? 0.45 : 0.22));
 
-    if (isGo && this.engineMode === 'voice' && this.voiceShiftBuf) {
+    if (isGo && this.engineMode === 'real' && this.realShiftBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.realShiftBuf;
+      src.playbackRate.value = 1.04;
+      const vg = this.ctx.createGain();
+      vg.gain.setValueAtTime(0.45, now);
+      vg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      src.connect(vg).connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + 0.45);
+    } else if (isGo && this.engineMode === 'voice' && this.voiceShiftBuf) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.voiceShiftBuf;
       src.playbackRate.value = 1.05;

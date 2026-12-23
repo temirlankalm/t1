@@ -102,7 +102,7 @@ export type GamePhase = 'landing' | 'prerace' | 'countdown' | 'racing' | 'paused
 
 export interface GameSettings {
   sfxVolume: number; // 0..1
-  engineMode: 'voice' | 'synth';
+  engineMode: 'real' | 'voice' | 'synth';
   musicEnabled: boolean;
   nightMode: boolean;
   reducedMotion: boolean;

@@ -36,7 +36,7 @@
             <span>Night Mode</span>
             <span class="drawer-badge" id="drawer-night-state">OFF</span>
           </button>
-          <button type="button" class="drawer-item" id="btn-menu-friend" role="menuitem">Share</button>
+          <button type="button" class="drawer-item" id="btn-menu-friend" role="menuitem">Race a Friend</button>
           <button type="button" class="drawer-item" id="btn-menu-help" role="menuitem">Controls</button>
           <button type="button" class="drawer-item" id="btn-menu-settings" role="menuitem">Settings</button>
         </div>
@@ -75,6 +75,8 @@
 
       <div class="quick-links">
         <button type="button" id="btn-demo-track" class="quiet-link">Demo</button>
+        <span class="quiet-sep">·</span>
+        <button type="button" id="btn-landing-friend" class="quiet-link">Race a Friend</button>
         <span class="quiet-sep">·</span>
         <button type="button" id="btn-landing-lb" class="quiet-link">Leaderboard</button>
       </div>
@@ -138,7 +140,7 @@
         <div class="prerace-secondary">
           <button type="button" id="btn-prerace-map" class="btn-ghost btn-sm">Map</button>
           <button type="button" id="btn-prerace-lb" class="btn-ghost btn-sm">Standings</button>
-          <button type="button" id="btn-prerace-friend" class="btn-ghost btn-sm">Share</button>
+          <button type="button" id="btn-prerace-friend" class="btn-ghost btn-sm">Race a Friend</button>
         </div>
       </div>
     </div>
@@ -418,8 +420,9 @@
         <div class="setting-row">
           <span>Engine Sound</span>
           <div class="seg-group" id="set-engine-mode">
-            <button type="button" data-engine="voice" class="seg-btn is-active">T1 Voice</button>
-            <button type="button" data-engine="synth" class="seg-btn">V10</button>
+            <button type="button" data-engine="real" class="seg-btn is-active">Real F1</button>
+            <button type="button" data-engine="voice" class="seg-btn">Voice</button>
+            <button type="button" data-engine="synth" class="seg-btn">Synth</button>
           </div>
         </div>
 
@@ -472,11 +475,11 @@
     </div>
   </div>
 
-  <!-- SHARE MODAL -->
-  <div id="modal-friend" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Share">
+  <!-- RACE A FRIEND MODAL -->
+  <div id="modal-friend" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Race a Friend">
     <div class="glass-panel modal-sm">
       <div class="modal-head">
-        <h2 class="modal-title">SHARE</h2>
+        <h2 class="modal-title">RACE A FRIEND</h2>
         <button type="button" class="icon-close-btn" data-close-modal="modal-friend" aria-label="Close">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>

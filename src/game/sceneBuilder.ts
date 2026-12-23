@@ -223,51 +223,6 @@ function createOceanMesh(center: THREE.Vector3, radius: number, sunDir: THREE.Ve
   return { mesh, uniforms, geo, mat };
 }
 
-function createKerbTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#d41c1c';
-  ctx.fillRect(0, 0, 64, 128);
-  ctx.fillStyle = '#f4f6f8';
-  ctx.fillRect(0, 128, 64, 128);
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.fillRect(0, 0, 7, 256);
-  ctx.fillRect(57, 0, 7, 256);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-function createBarrierTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#eceff2';
-  ctx.fillRect(0, 0, 256, 128);
-  ctx.fillStyle = '#151c24';
-  ctx.fillRect(256, 0, 256, 128);
-  ctx.fillStyle = '#0c1117';
-  ctx.fillRect(0, 0, 512, 14);
-  ctx.fillStyle = 'rgba(10, 16, 24, 0.28)';
-  ctx.fillRect(0, 108, 512, 20);
-  ctx.fillStyle = '#d9211c';
-  ctx.fillRect(0, 14, 512, 6);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
 function createStartFinishTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -515,10 +470,12 @@ function buildCoastalHillsRing(
   ringRadius: number,
   maxPeakH: number,
   colorHex: number,
-  seedOffset: number
+  seedOffset: number,
+  cliffTex: THREE.Texture
 ): { mesh: THREE.Mesh; geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial } {
   const segs = 140;
   const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= segs; i++) {
@@ -534,7 +491,10 @@ function buildCoastalHillsRing(
     const innerR = ringRadius - 260;
     const ix = center.x + Math.cos(a) * innerR;
     const iz = center.z + Math.sin(a) * innerR;
+    const u = (i / segs) * 26;
+    const vTop = Math.max(0.8, h / 125);
     positions.push(ix, -10, iz, x, Math.max(24, h), z);
+    uvs.push(u, 0, u, vTop);
   }
 
   for (let i = 0; i < segs; i++) {
@@ -547,11 +507,15 @@ function buildCoastalHillsRing(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
     color: colorHex,
+    map: cliffTex,
+    bumpMap: cliffTex,
+    bumpScale: 0.16,
     roughness: 0.94,
     metalness: 0.02,
     side: THREE.DoubleSide,
@@ -578,43 +542,6 @@ function createPalmBarkTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1, 3);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createPalmFrondTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 256, 512);
-
-  // Central woody stem rachis
-  ctx.strokeStyle = '#4e7733';
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(128, 512);
-  ctx.lineTo(128, 16);
-  ctx.stroke();
-
-  // Feathered pinnate Mediterranean palm leaflets!
-  for (let i = 0; i < 34; i++) {
-    const t = i / 33;
-    const y = 485 - t * 455;
-    const span = Math.sin(t * Math.PI) * 116 + 10;
-    const droop = 18 + (1 - t) * 26;
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = i % 2 === 0 ? '#2b6a30' : '#397f3b';
-      ctx.beginPath();
-      ctx.moveTo(128, y);
-      ctx.quadraticCurveTo(128 + side * span * 0.58, y - 14, 128 + side * span, y + droop);
-      ctx.quadraticCurveTo(128 + side * span * 0.5, y + 5, 128, y + 9);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
   return tex;
 }
 
@@ -823,34 +750,49 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
   group.add(ocean.mesh);
   disposables.push(ocean.geo, ocean.mat);
 
-  // 3. Sunlit Mediterranean Riviera Coastal Hills & Distant Alpine Silhouettes
+  // 3. Sunlit Mediterranean Riviera Coastal Hills & Distant Alpine Silhouettes (Nano Banana Cliff PBR!)
+  const cliffTex = loadRepeatTexture('/textures/coastal-cliff.jpg', 1, 1);
+  const cliffIslandTex = loadRepeatTexture('/textures/coastal-cliff.jpg', 5, 5);
+  const quayStoneTex = loadRepeatTexture('/textures/quay-stone.jpg', 12, 12);
+  const viaductStoneTex = loadRepeatTexture('/textures/quay-stone.jpg', 4, 1);
+  const carbonWeaveTex = loadRepeatTexture('/textures/carbon-weave.jpg', 3, 3);
+  disposables.push(cliffTex, cliffIslandTex, quayStoneTex, viaductStoneTex, carbonWeaveTex);
+
   const mtnNear = buildCoastalHillsRing(
     track.bounds.center,
     Math.max(1350, track.bounds.radius * 2.15),
     230,
-    nightMode ? 0x0b1622 : 0x3b5944,
-    1.1
+    nightMode ? 0x1a2c3e : 0xcbd5ce,
+    1.1,
+    cliffTex
   );
   const mtnFar = buildCoastalHillsRing(
     track.bounds.center,
     Math.max(1950, track.bounds.radius * 2.95),
     380,
-    nightMode ? 0x07101b : 0x5c7c7b,
-    3.7
+    nightMode ? 0x122030 : 0xa5bac2,
+    3.7,
+    cliffTex
   );
   group.add(mtnFar.mesh, mtnNear.mesh);
   disposables.push(mtnNear.geo, mtnNear.mat, mtnFar.geo, mtnFar.mat);
   const mountainMats = [mtnNear.mat, mtnFar.mat];
 
-  // 4. Sculpted Monaco Coastal Promenade Terraces (Warm Limestone Seawall + Lush Green Parkland)
+  // 4. Sculpted Monaco Coastal Promenade Terraces (Nano Banana Travertine Stone Quay + Riviera Cliff Terrain!)
   const landMat = new THREE.MeshStandardMaterial({
-    color: nightMode ? 0x101d1b : 0x3d6346, // Rich Mediterranean pine/parkland green!
+    color: nightMode ? 0x1b2e2c : 0xbec9bc,
+    map: cliffIslandTex,
+    bumpMap: cliffIslandTex,
+    bumpScale: 0.12,
     roughness: 0.9,
     metalness: 0.02,
   });
   const promenadeMat = new THREE.MeshStandardMaterial({
-    color: nightMode ? 0x1a2431 : 0xa29c90, // Weathered Monaco coastal stone terrace & quay
-    roughness: 0.88,
+    color: nightMode ? 0x263445 : 0xd6cfc2,
+    map: quayStoneTex,
+    bumpMap: quayStoneTex,
+    bumpScale: 0.06,
+    roughness: 0.84,
     metalness: 0.03,
   });
   disposables.push(landMat, promenadeMat);
@@ -938,11 +880,14 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
   group.add(apronLMesh, apronRMesh);
   disposables.push(apronMat, apronL, apronR);
 
-  // 7. Raised Red & White Apex Kerbs
-  const kerbTex = createKerbTexture();
+  // 7. Raised Red & White Apex Kerbs (Nano Banana Weathered Concrete + Skid Marks!)
+  const kerbTex = loadRepeatTexture('/textures/f1-kerb.jpg', 1, 1);
   const kerbMat = new THREE.MeshStandardMaterial({
     map: kerbTex,
-    roughness: 0.64,
+    bumpMap: kerbTex,
+    bumpScale: 0.055,
+    roughness: 0.72,
+    metalness: 0.04,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
@@ -965,22 +910,33 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
   group.add(new THREE.Mesh(leftKerbGeo, kerbMat), new THREE.Mesh(rightKerbGeo, kerbMat));
   disposables.push(kerbTex, kerbMat, leftKerbGeo, rightKerbGeo);
 
-  // 8. Viaduct Deck, Monaco Armco Barriers, Stanchions & Streetlamps
+  // 8. Viaduct Deck, Monaco Armco Barriers (Nano Banana Galvanized Steel + Carbon Panel!), Stanchions & Streetlamps
   const deckGeoL = buildVerticalRibbonGeometry(track, -halfW - apronW - 0.2, -2.4, 0.05);
   const deckGeoR = buildVerticalRibbonGeometry(track, halfW + apronW + 0.2, -2.4, 0.05);
-  const deckMat = new THREE.MeshStandardMaterial({ color: 0xc5ccd0, roughness: 0.8, side: THREE.DoubleSide });
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: 0xd0cbc2,
+    map: viaductStoneTex,
+    bumpMap: viaductStoneTex,
+    bumpScale: 0.05,
+    roughness: 0.84,
+    side: THREE.DoubleSide,
+  });
   group.add(new THREE.Mesh(deckGeoL, deckMat), new THREE.Mesh(deckGeoR, deckMat));
   disposables.push(deckMat, deckGeoL, deckGeoR);
 
-  const barrierTex = createBarrierTexture();
+  const barrierTex = loadRepeatTexture('/textures/f1-barrier.jpg', 1, 1);
+  barrierTex.wrapT = THREE.ClampToEdgeWrapping;
   const barrierMat = new THREE.MeshStandardMaterial({
     map: barrierTex,
-    roughness: 0.5,
-    metalness: 0.18,
+    bumpMap: barrierTex,
+    bumpScale: 0.075,
+    roughness: 0.44,
+    metalness: 0.34,
+    envMapIntensity: 0.65,
     side: THREE.DoubleSide,
   });
-  const barrierL = buildVerticalRibbonGeometry(track, -halfW - apronW + 0.05, 0.0, 1.16, 12);
-  const barrierR = buildVerticalRibbonGeometry(track, halfW + apronW - 0.05, 0.0, 1.16, 12);
+  const barrierL = buildVerticalRibbonGeometry(track, -halfW - apronW + 0.05, 0.0, 1.24, 9.5);
+  const barrierR = buildVerticalRibbonGeometry(track, halfW + apronW - 0.05, 0.0, 1.24, 9.5);
   group.add(new THREE.Mesh(barrierL, barrierMat), new THREE.Mesh(barrierR, barrierMat));
   disposables.push(barrierTex, barrierMat, barrierL, barrierR);
 
@@ -1156,7 +1112,7 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
     addArchitecturalTower(archType, pos.x, baseY, pos.z, w, tw.height * 1.12, d, tw.yaw, tw.isPeak, tw.level);
   }
 
-  // Track clearance helper
+  // Track clearance & dry-land check so background buildings never float in open bridge water
   const isClearOfTrack = (x: number, z: number, minClearance: number): boolean => {
     const minSq = minClearance * minClearance;
     for (let k = 0; k < track.samples.length; k += 4) {
@@ -1166,6 +1122,22 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
       if (dx * dx + dz * dz < minSq) return false;
     }
     return true;
+  };
+
+  const isOnCoastalLand = (x: number, z: number): boolean => {
+    let bestD2 = Infinity;
+    let onBridge = false;
+    for (let k = 0; k < track.samples.length; k += 4) {
+      const spk = track.samples[k];
+      const dx = spk.pos.x - x;
+      const dz = spk.pos.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        onBridge = spk.isBridge;
+      }
+    }
+    return !onBridge && bestD2 < 85 * 85;
   };
 
   // 9B. Dense Multi-Tiered Monte Carlo City Blocks (2nd & 3rd stepped skyline layers!)
@@ -1178,7 +1150,7 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
       const distMid = halfW + apronW + 25 + ((i * 11) % 14);
       const mx = sp.pos.x + sp.right.x * side * distMid;
       const mz = sp.pos.z + sp.right.z * side * distMid;
-      if (isClearOfTrack(mx, mz, 22)) {
+      if (isClearOfTrack(mx, mz, 22) && isOnCoastalLand(mx, mz)) {
         const bw = 16 + ((i * 13) % 12);
         const bd = 14 + ((i * 7) % 10);
         const bh = 22 + ((i * 23 + (side > 0 ? 15 : 5)) % 46);
@@ -1191,7 +1163,7 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
         const distFar = halfW + apronW + 52 + ((i * 19) % 24);
         const fx = sp.pos.x + sp.right.x * side * distFar;
         const fz = sp.pos.z + sp.right.z * side * distFar;
-        if (isClearOfTrack(fx, fz, 34)) {
+        if (isClearOfTrack(fx, fz, 34) && isOnCoastalLand(fx, fz)) {
           const bw = 20 + ((i * 17) % 14);
           const bd = 18 + ((i * 11) % 12);
           const bh = 36 + ((i * 31 + (side > 0 ? 9 : 21)) % 56);
@@ -1269,10 +1241,23 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
     group.add(bcnInst);
   }
 
-  // 10. Start/Finish Grandstands with Tiered Seating & White Tensioned Canopies
-  const standBaseMat = new THREE.MeshStandardMaterial({ color: 0x1b2432, roughness: 0.74 });
-  const canopyMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.44, side: THREE.DoubleSide });
-  disposables.push(standBaseMat, canopyMat);
+  // 10. Start/Finish Grandstands with Nano Banana Spectator Seating & Tensioned Canopies
+  const grandstandTex = loadRepeatTexture('/textures/grandstand-crowd.jpg', 1, 1);
+  grandstandTex.wrapT = THREE.ClampToEdgeWrapping;
+  const standBaseMat = new THREE.MeshStandardMaterial({
+    color: 0x222c3a,
+    map: carbonWeaveTex,
+    roughness: 0.68,
+    metalness: 0.25,
+  });
+  const standCrowdMat = new THREE.MeshStandardMaterial({
+    map: grandstandTex,
+    roughness: 0.72,
+    metalness: 0.06,
+    side: THREE.DoubleSide,
+  });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.4, side: THREE.DoubleSide });
+  disposables.push(grandstandTex, standBaseMat, standCrowdMat, canopyMat);
   for (const offsetIdx of [3, 10]) {
     const sp = track.samples[offsetIdx % track.samples.length];
     if (sp.isBridge) continue;
@@ -1283,28 +1268,49 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
       const gs = new THREE.Group();
       gs.position.set(gx, sp.pos.y, gz);
       gs.rotation.y = yaw;
-      for (let tier = 0; tier < 4; tier++) {
-        const step = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.0, 22), standBaseMat);
-        step.position.set(side * (tier * 1.5 - 2.2), 0.8 + tier * 1.05, 0);
-        gs.add(step);
+
+      // Solid structural grandstand plinth & back wall
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.2, 24), standBaseMat);
+      plinth.position.set(side * 0.4, 1.1, 0);
+      gs.add(plinth);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 8.6, 24), standBaseMat);
+      backWall.position.set(side * 3.8, 4.3, 0);
+      gs.add(backWall);
+
+      // Sloped stadium spectator deck facing the track with Nano Banana crowd texture!
+      const crowdSlope = new THREE.Mesh(new THREE.PlaneGeometry(23.6, 8.8), standCrowdMat);
+      crowdSlope.position.set(side * 0.35, 4.6, 0);
+      crowdSlope.rotation.order = 'YXZ';
+      crowdSlope.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      crowdSlope.rotation.x = -0.64;
+      gs.add(crowdSlope);
+
+      // Steel canopy pillars & tensioned white Riviera stadium roof
+      for (const zCol of [-11.2, 0, 11.2]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, 9.2, 0.32), standBaseMat);
+        col.position.set(side * 3.6, 4.6, zCol);
+        gs.add(col);
       }
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.28, 23), canopyMat);
-      roof.position.set(side * 0.6, 8.6, 0);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.28, 24.6), canopyMat);
+      roof.position.set(side * 0.4, 9.1, 0);
       roof.rotation.z = side * -0.14;
+      roof.castShadow = true;
       gs.add(roof);
       group.add(gs);
     }
   }
 
-  // 11. Photorealistic Curved Mediterranean Palm Boulevard (Ringed Bark + Feathered Alpha Fronds!)
+  // 11. Photorealistic Curved Mediterranean Palm Boulevard (Ringed Bark + Nano Banana RGBA Botanical Fronds!)
   const { trunkGeo, canopyGeo } = buildPalmTreeParts();
   const palmBarkTex = createPalmBarkTexture();
-  const palmFrondTex = createPalmFrondTexture();
-  const trunkMat = new THREE.MeshStandardMaterial({ map: palmBarkTex, roughness: 0.92 });
+  const palmFrondTex = new THREE.TextureLoader().load('/textures/palm-frond.png');
+  palmFrondTex.colorSpace = THREE.SRGBColorSpace;
+  palmFrondTex.anisotropy = 8;
+  const trunkMat = new THREE.MeshStandardMaterial({ map: palmBarkTex, bumpMap: palmBarkTex, bumpScale: 0.08, roughness: 0.92 });
   const palmCanopyMat = new THREE.MeshStandardMaterial({
     map: palmFrondTex,
-    alphaTest: 0.35,
-    roughness: 0.68,
+    alphaTest: 0.28,
+    roughness: 0.62,
     metalness: 0.04,
     side: THREE.DoubleSide,
   });
@@ -1336,8 +1342,16 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
     group.add(trunkInst, canopyInst);
   }
 
-  // 12. Sleek Architectural Cable-Stayed Suspension Bridges (Wide-Anchored Slim Silver Cables!)
-  const pylonMat = new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.54, metalness: 0.08 });
+  // 12. Sleek Architectural Cable-Stayed Suspension Bridges (Nano Banana Architectural Concrete Pylons!)
+  const pylonTex = loadRepeatTexture('/textures/quay-stone.jpg', 1, 5);
+  const pylonMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e4e8,
+    map: pylonTex,
+    bumpMap: pylonTex,
+    bumpScale: 0.04,
+    roughness: 0.62,
+    metalness: 0.08,
+  });
   const cableMat = new THREE.MeshStandardMaterial({
     color: 0xcbd5e1,
     roughness: 0.28,
@@ -1345,7 +1359,7 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
     emissive: new THREE.Color(0x38bdf8),
     emissiveIntensity: nightMode ? 0.75 : 0.0,
   });
-  disposables.push(pylonMat, cableMat);
+  disposables.push(pylonTex, pylonMat, cableMat);
 
   const pylonGeo = new THREE.BoxGeometry(1.75, 1, 2.2);
   const beamGeo = new THREE.BoxGeometry(1, 1.5, 1.5);
@@ -1411,11 +1425,24 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
     }
   }
 
-  // 13. Luxury Monaco Superyachts & Racing Sailboats Anchored in the Sapphire Bay
+  // 13. Luxury Monaco Superyachts & Racing Sailboats Anchored in the Sapphire Bay (Nano Banana Burmese Teak!)
   const boatAnchors: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.1 });
+  const yachtTeakTex = loadRepeatTexture('/textures/yacht-teak.jpg', 2, 3);
+  const hullMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    roughness: 0.18,
+    metalness: 0.08,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+  });
   const yachtGlassMat = new THREE.MeshPhysicalMaterial({ color: 0x0b1220, roughness: 0.08, metalness: 0.9, clearcoat: 1.0 });
-  const teakMat = new THREE.MeshStandardMaterial({ color: 0x9a6f45, roughness: 0.78 });
+  const teakMat = new THREE.MeshStandardMaterial({
+    map: yachtTeakTex,
+    bumpMap: yachtTeakTex,
+    bumpScale: 0.025,
+    roughness: 0.64,
+    metalness: 0.04,
+  });
   const sailWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55, side: THREE.DoubleSide });
   const sailRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, side: THREE.DoubleSide });
   const hullGeo = new THREE.ConeGeometry(1.8, 7.5, 6);
@@ -1423,7 +1450,7 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
   hullGeo.scale(1, 0.42, 1);
   const sailGeo = new THREE.ConeGeometry(2.6, 10.5, 3);
   sailGeo.scale(0.18, 1, 1);
-  disposables.push(hullMat, yachtGlassMat, teakMat, sailWhiteMat, sailRedMat, hullGeo, sailGeo);
+  disposables.push(yachtTeakTex, hullMat, yachtGlassMat, teakMat, sailWhiteMat, sailRedMat, hullGeo, sailGeo);
 
   for (let b = 0; b < 32; b++) {
     const angle = (b / 32) * Math.PI * 2 + 0.14;
@@ -1451,8 +1478,15 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
     boatAnchors.push({ group: vessel, baseY: 0.08, phase: b * 0.8 });
   }
 
-  // 14. Sleek Elevated Dark-Carbon FIA Gantries + Physical 5-Pod F1 Start Lights
-  const gantrySteelMat = new THREE.MeshStandardMaterial({ color: 0x161d27, roughness: 0.36, metalness: 0.74 });
+  // 14. Sleek Elevated Dark-Carbon FIA Gantries + Physical 5-Pod F1 Start Lights (Nano Banana Carbon!)
+  const gantrySteelMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa4b2,
+    map: carbonWeaveTex,
+    bumpMap: carbonWeaveTex,
+    bumpScale: 0.03,
+    roughness: 0.36,
+    metalness: 0.52,
+  });
   const gantryPillarGeo = new THREE.BoxGeometry(0.55, 12.6, 0.55);
   const gantrySignGeo = new THREE.BoxGeometry(track.roadWidth + apronW * 2 + 1.0, 1.85, 0.36);
   disposables.push(gantrySteelMat, gantryPillarGeo, gantrySignGeo);
@@ -1550,13 +1584,13 @@ export function buildCircuitWorld(track: TrackData, nightMode: boolean): BuiltCi
     obsidianMat.emissiveIntensity = night ? 0.62 : 0.0;
 
     roofSlabMat.color.setHex(night ? 0x1e293b : 0xe4dccb);
-    landMat.color.setHex(night ? 0x101d1b : 0x3d6346);
-    promenadeMat.color.setHex(night ? 0x1a2431 : 0xa29c90);
+    landMat.color.setHex(night ? 0x1b2e2c : 0xbec9bc);
+    promenadeMat.color.setHex(night ? 0x263445 : 0xd6cfc2);
     cableMat.emissiveIntensity = night ? 0.78 : 0.0;
     lampGlowMat.color.setHex(night ? 0x38bdf8 : 0xfff0b3);
 
-    mountainMats[0].color.setHex(night ? 0x0b1622 : 0x3b5944);
-    mountainMats[1].color.setHex(night ? 0x07101b : 0x5c7c7b);
+    mountainMats[0].color.setHex(night ? 0x1a2c3e : 0xcbd5ce);
+    mountainMats[1].color.setHex(night ? 0x122030 : 0xa5bac2);
   };
 
   const setStartLights = (step: number) => {

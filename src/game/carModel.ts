@@ -17,26 +17,15 @@ export interface FormulaCarRig {
   headlightGlows: THREE.Mesh[];
 }
 
-function createCarbonTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#0e1116';
-  ctx.fillRect(0, 0, 64, 64);
-  for (let y = 0; y < 64; y += 8) {
-    for (let x = 0; x < 64; x += 8) {
-      ctx.fillStyle = ((x + y) / 8) % 2 === 0 ? '#181c23' : '#0b0e12';
-      ctx.fillRect(x, y, 4, 4);
-      ctx.fillStyle = ((x + y) / 8) % 2 === 0 ? '#12161c' : '#1e232b';
-      ctx.fillRect(x + 4, y + 4, 4, 4);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
+const carTexLoader = new THREE.TextureLoader();
+
+function loadCarPbrTexture(url: string, repX: number, repY: number): THREE.Texture {
+  const tex = carTexLoader.load(url);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(10, 10);
+  tex.repeat.set(repX, repY);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -260,7 +249,8 @@ export function buildFormulaCar(isGhost = false): FormulaCarRig {
   const chassisGroup = new THREE.Group();
   root.add(chassisGroup);
 
-  const carbonTex = isGhost ? null : createCarbonTexture();
+  const carbonTex = isGhost ? null : loadCarPbrTexture('/textures/carbon-weave.jpg', 5, 5);
+  const tireSlickTex = isGhost ? null : loadCarPbrTexture('/textures/tire-slick.jpg', 3, 1);
 
   // Ultra-pure Scuderia Ferrari Rosso Corsa (zero G/B bleed + calibrated clearcoat so ACES Filmic stays deep crimson!)
   const paintMat = isGhost
@@ -312,12 +302,16 @@ export function buildFormulaCar(isGhost = false): FormulaCarRig {
         transparent: true,
         opacity: 0.26,
       })
-    : new THREE.MeshStandardMaterial({
-        color: 0x151920,
+    : new THREE.MeshPhysicalMaterial({
+        color: 0xd0d6df,
         map: carbonTex,
-        roughness: 0.46,
-        metalness: 0.18,
-        envMapIntensity: 0.5,
+        bumpMap: carbonTex,
+        bumpScale: 0.016,
+        roughness: 0.34,
+        metalness: 0.22,
+        clearcoat: 0.44,
+        clearcoatRoughness: 0.22,
+        envMapIntensity: 0.58,
       });
 
   const darkMetalMat = isGhost
@@ -351,10 +345,13 @@ export function buildFormulaCar(isGhost = false): FormulaCarRig {
   const tireMat = isGhost
     ? carbonMat
     : new THREE.MeshStandardMaterial({
-        color: 0x111317,
-        roughness: 0.88,
-        metalness: 0.04,
-        envMapIntensity: 0.35,
+        color: 0xd4d8de,
+        map: tireSlickTex,
+        bumpMap: tireSlickTex,
+        bumpScale: 0.028,
+        roughness: 0.84,
+        metalness: 0.05,
+        envMapIntensity: 0.36,
       });
 
   const sidewallTex = isGhost ? null : createTireSidewallTexture();

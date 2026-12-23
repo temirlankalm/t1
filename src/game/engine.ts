@@ -61,6 +61,27 @@ interface Particle {
   active: boolean;
 }
 
+interface SmokeParticle {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  vel: THREE.Vector3;
+  age: number;
+  life: number;
+  startScale: number;
+  endScale: number;
+  rotVel: number;
+  maxOpacity: number;
+  active: boolean;
+}
+
+interface SkidDecal {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  active: boolean;
+}
+
 function buildFallbackEnvTexture(renderer: THREE.WebGLRenderer, night: boolean): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
@@ -120,9 +141,15 @@ export class T1RaceEngine {
   private ghostRig: FormulaCarRig;
   private mapBeacon: THREE.Mesh;
 
-  private smokePool: Particle[] = [];
+  private smokeTex: THREE.Texture;
+  private smokePool: SmokeParticle[] = [];
   private smokeCursor = 0;
   private smokeTimer = 0;
+  private brakeSmokeTimer = 0;
+
+  private skidPool: SkidDecal[] = [];
+  private skidCursor = 0;
+  private skidTimer = 0;
 
   private sparkPool: Particle[] = [];
   private sparkCursor = 0;
@@ -178,7 +205,7 @@ export class T1RaceEngine {
     this.callbacks = callbacks;
     this.audio = new RaceAudioEngine();
     this.audio.setVolume(settings.sfxVolume);
-    this.audio.setEngineMode(settings.engineMode || 'voice');
+    this.audio.setEngineMode(settings.engineMode || 'real');
     this.audio.setMusicEnabled(settings.musicEnabled);
 
     this.scene = new THREE.Scene();
@@ -247,19 +274,69 @@ export class T1RaceEngine {
     this.mapBeacon.visible = false;
     this.scene.add(this.mapBeacon);
 
-    // Tire smoke particle pool
-    const smokeGeo = new THREE.SphereGeometry(0.45, 7, 7);
-    for (let i = 0; i < 48; i++) {
-      const mat = new THREE.MeshBasicMaterial({
+    // Volumetric Nano Banana billowing tire smoke billboard pool (160 layered curling puffs!)
+    this.smokeTex = new THREE.TextureLoader().load('/textures/smoke-puff.png');
+    this.smokeTex.colorSpace = THREE.SRGBColorSpace;
+    for (let i = 0; i < 160; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.smokeTex,
         color: 0xf1f5f9,
         transparent: true,
         opacity: 0,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(smokeGeo, mat);
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      this.scene.add(sprite);
+      this.smokePool.push({
+        sprite,
+        mat,
+        vel: new THREE.Vector3(),
+        age: 0,
+        life: 1.0,
+        startScale: 0.6,
+        endScale: 3.6,
+        rotVel: 0,
+        maxOpacity: 0.5,
+        active: false,
+      });
+    }
+
+    // Dynamic feathered rubber asphalt tire skid decals (soft-ended tread texture -> zero boxy seams!)
+    const skidCanvas = document.createElement('canvas');
+    skidCanvas.width = 64;
+    skidCanvas.height = 128;
+    const sctx = skidCanvas.getContext('2d')!;
+    const vGrad = sctx.createLinearGradient(0, 0, 0, 128);
+    vGrad.addColorStop(0.0, 'rgba(10, 12, 16, 0.0)');
+    vGrad.addColorStop(0.22, 'rgba(10, 12, 16, 0.85)');
+    vGrad.addColorStop(0.78, 'rgba(10, 12, 16, 0.85)');
+    vGrad.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
+    sctx.fillStyle = vGrad;
+    sctx.fillRect(6, 0, 52, 128);
+    // Subtle dark outer tire-shoulder rubber striations
+    sctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    sctx.fillRect(8, 16, 10, 96);
+    sctx.fillRect(46, 16, 10, 96);
+    const skidTex = new THREE.CanvasTexture(skidCanvas);
+    skidTex.colorSpace = THREE.SRGBColorSpace;
+
+    const skidGeo = new THREE.PlaneGeometry(0.46, 1.0);
+    skidGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 160; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: skidTex,
+        color: 0x0b0e14,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      });
+      const mesh = new THREE.Mesh(skidGeo, mat);
       mesh.visible = false;
       this.scene.add(mesh);
-      this.smokePool.push({ mesh, vel: new THREE.Vector3(), age: 0, life: 0.6, active: false });
+      this.skidPool.push({ mesh, mat, age: 0, life: 7.5, active: false });
     }
 
     // Metallic barrier collision sparks pool
@@ -697,20 +774,67 @@ export class T1RaceEngine {
     return { throttle, brake, steer, handbrake };
   }
 
-  private spawnSmoke(worldPos: THREE.Vector3, intensity: number): void {
+  private spawnSmoke(
+    worldPos: THREE.Vector3,
+    intensity: number,
+    wakeVel: THREE.Vector3,
+    kind: 'tire' | 'brake' | 'exhaust' = 'tire'
+  ): void {
     const p = this.smokePool[this.smokeCursor];
     this.smokeCursor = (this.smokeCursor + 1) % this.smokePool.length;
     p.active = true;
     p.age = 0;
-    p.life = 0.44 + Math.random() * 0.26;
-    p.mesh.visible = true;
-    p.mesh.position.copy(worldPos);
-    p.mesh.position.y += 0.22;
-    p.mesh.scale.setScalar(0.55 + intensity * 0.42);
-    p.vel.set((Math.random() - 0.5) * 2.4, 1.3 + Math.random() * 1.4, (Math.random() - 0.5) * 2.4);
-    const mat = p.mesh.material as THREE.MeshBasicMaterial;
-    mat.color.setHex(this.settings.nightMode ? 0x94a3b8 : 0xf1f5f9);
-    mat.opacity = 0.44 * intensity;
+
+    const isNight = this.settings.nightMode;
+    if (kind === 'exhaust') {
+      p.life = 0.42 + Math.random() * 0.22;
+      p.startScale = 0.34;
+      p.endScale = 1.65 + Math.random() * 0.5;
+      p.maxOpacity = 0.28 * intensity;
+      p.mat.color.setHex(isNight ? 0x64748b : 0xb8c2cc);
+    } else if (kind === 'brake') {
+      p.life = 0.72 + Math.random() * 0.38;
+      p.startScale = 0.42;
+      p.endScale = 2.6 + intensity * 1.1;
+      p.maxOpacity = Math.min(0.62, 0.36 + intensity * 0.28);
+      p.mat.color.setHex(isNight ? 0x94a3b8 : 0xf4f7fa);
+    } else {
+      // Rich multi-layered billowing sunlit tire smoke (burnout & drift!)
+      p.life = 0.92 + Math.random() * 0.62 + intensity * 0.34;
+      p.startScale = 0.56 + intensity * 0.28;
+      p.endScale = 3.5 + intensity * 2.3 + Math.random() * 1.1;
+      p.maxOpacity = Math.min(0.60, 0.28 + intensity * 0.36);
+      const tintDay = Math.random() > 0.3 ? 0xfafcff : 0xeef2f7;
+      p.mat.color.setHex(isNight ? 0x94a3b8 : tintDay);
+    }
+
+    p.sprite.visible = true;
+    p.sprite.position.copy(worldPos);
+    p.sprite.position.x += (Math.random() - 0.5) * 0.26;
+    p.sprite.position.y += 0.14 + Math.random() * 0.14;
+    p.sprite.position.z += (Math.random() - 0.5) * 0.26;
+    p.sprite.scale.setScalar(p.startScale);
+    p.mat.rotation = Math.random() * Math.PI * 2;
+    p.rotVel = (Math.random() - 0.5) * (1.8 + intensity * 1.4);
+    p.mat.opacity = 0;
+
+    p.vel
+      .copy(wakeVel)
+      .add(new THREE.Vector3((Math.random() - 0.5) * 2.6, 0.95 + Math.random() * 1.45 + intensity * 0.6, (Math.random() - 0.5) * 2.6));
+  }
+
+  private spawnSkidMark(worldPos: THREE.Vector3, carQuat: THREE.Quaternion, opacity: number, lengthM = 2.0): void {
+    const d = this.skidPool[this.skidCursor];
+    this.skidCursor = (this.skidCursor + 1) % this.skidPool.length;
+    d.active = true;
+    d.age = 0;
+    d.life = 8.0;
+    d.mesh.visible = true;
+    d.mesh.position.copy(worldPos);
+    d.mesh.position.y += 0.032;
+    d.mesh.quaternion.copy(carQuat);
+    d.mesh.scale.set(1, 1, lengthM);
+    d.mat.opacity = Math.min(0.54, opacity);
   }
 
   private spawnSparks(worldPos: THREE.Vector3, backDir: THREE.Vector3, sideDir: THREE.Vector3, count: number): void {
@@ -734,18 +858,44 @@ export class T1RaceEngine {
   }
 
   private updateParticles(dt: number): void {
+    const airDrag = Math.exp(-2.3 * dt);
     for (const p of this.smokePool) {
       if (!p.active) continue;
       p.age += dt;
       if (p.age >= p.life) {
         p.active = false;
-        p.mesh.visible = false;
+        p.sprite.visible = false;
         continue;
       }
       const prog = p.age / p.life;
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.mesh.scale.setScalar(0.65 + prog * 2.2);
-      (p.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - prog) * 0.34;
+      p.vel.x *= airDrag;
+      p.vel.z *= airDrag;
+      // Warm rubber smoke rises softly as turbulence widens the plume
+      p.vel.y = THREE.MathUtils.lerp(p.vel.y, 1.15, Math.min(1, dt * 1.8));
+      p.sprite.position.addScaledVector(p.vel, dt);
+
+      const scale = THREE.MathUtils.lerp(p.startScale, p.endScale, Math.pow(prog, 0.56));
+      p.sprite.scale.setScalar(scale);
+      p.mat.rotation += p.rotVel * dt;
+
+      // Silky fade-in (no abrupt popping) + smooth volumetric curl dissipation
+      const fadeIn = Math.min(1, prog / 0.11);
+      const fadeOut = Math.pow(Math.max(0, 1 - prog), 1.48);
+      p.mat.opacity = p.maxOpacity * fadeIn * fadeOut;
+    }
+
+    for (const d of this.skidPool) {
+      if (!d.active) continue;
+      d.age += dt;
+      if (d.age >= d.life) {
+        d.active = false;
+        d.mesh.visible = false;
+        continue;
+      }
+      if (d.age > d.life * 0.72) {
+        const t = (d.age - d.life * 0.72) / (d.life * 0.28);
+        d.mat.opacity *= Math.max(0, 1 - t * 0.15);
+      }
     }
 
     for (const p of this.sparkPool) {
@@ -963,15 +1113,82 @@ export class T1RaceEngine {
         this.ghostRig.root.visible = false;
       }
 
-      // Rear-tire drift smoke
-      if (this.car.driftIntensity > 0.16 && this.car.speed > 10) {
-        this.smokeTimer += dt;
-        if (this.smokeTimer > 0.03) {
-          this.smokeTimer = 0;
-          const rearL = new THREE.Vector3(-0.92, 0.15, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
-          const rearR = new THREE.Vector3(0.92, 0.15, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
-          this.spawnSmoke(rearL, this.car.driftIntensity);
-          this.spawnSmoke(rearR, this.car.driftIntensity);
+      // Multi-source Volumetric Tire Smoke & Skid Marks (Launch burnout, drift slip, brake lock-up & exhaust!)
+      if (!this.settings.reducedMotion) {
+        const speedKmhNow = Math.abs(this.car.speed) * 3.6;
+        const forwardW = new THREE.Vector3(0, 0, 1).applyQuaternion(this.carRig.root.quaternion);
+        const rightW = new THREE.Vector3(-1, 0, 0).applyQuaternion(this.carRig.root.quaternion);
+
+        // 1. Standing Launch Wheelspin & Hard Cornering / Drift Tire Plumes
+        const launchSpin =
+          this.car.throttle > 0.65 && speedKmhNow > 4 && speedKmhNow < 82
+            ? Math.max(0, 1 - speedKmhNow / 84) * 0.92
+            : 0;
+        const cornerSlip =
+          speedKmhNow > 60 && Math.abs(this.car.latG) > 1.48
+            ? THREE.MathUtils.clamp((Math.abs(this.car.latG) - 1.48) / 1.8, 0, 0.78)
+            : 0;
+        const rearSmokeIntensity = Math.max(this.car.driftIntensity, launchSpin, cornerSlip);
+
+        if (rearSmokeIntensity > 0.1) {
+          this.smokeTimer += dt;
+          const emitInterval = THREE.MathUtils.lerp(0.036, 0.015, Math.min(1, rearSmokeIntensity));
+          if (this.smokeTimer >= emitInterval) {
+            this.smokeTimer = 0;
+            this.carRig.root.updateMatrixWorld();
+            const rearL = new THREE.Vector3(0.94, 0.14, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
+            const rearR = new THREE.Vector3(-0.94, 0.14, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
+            const wake = forwardW
+              .clone()
+              .multiplyScalar(-Math.min(11, Math.abs(this.car.speed) * 0.22 + 2.4))
+              .addScaledVector(rightW, -this.car.latVel * 0.35);
+
+            // Emit fuller plumes on the heavier loaded tire + twin billowing clouds
+            this.spawnSmoke(rearL, rearSmokeIntensity, wake, 'tire');
+            this.spawnSmoke(rearR, rearSmokeIntensity, wake, 'tire');
+            if (rearSmokeIntensity > 0.55) {
+              this.spawnSmoke(rearL, rearSmokeIntensity * 0.82, wake.clone().multiplyScalar(0.65), 'tire');
+              this.spawnSmoke(rearR, rearSmokeIntensity * 0.82, wake.clone().multiplyScalar(0.65), 'tire');
+            }
+          }
+
+          // Drop authentic dark rubber skid marks on asphalt under heavy slip/burnout
+          if (rearSmokeIntensity > 0.26) {
+            this.skidTimer += dt;
+            if (this.skidTimer >= 0.022) {
+              this.skidTimer = 0;
+              this.carRig.root.updateMatrixWorld();
+              const rearL = new THREE.Vector3(0.94, 0.0, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
+              const rearR = new THREE.Vector3(-0.94, 0.0, -1.52).applyMatrix4(this.carRig.root.matrixWorld);
+              const skidAlpha = THREE.MathUtils.clamp(rearSmokeIntensity * 0.56, 0.16, 0.5);
+              const skidLen = THREE.MathUtils.clamp(Math.abs(this.car.speed) * 0.055 + 1.1, 1.5, 4.2);
+              this.spawnSkidMark(rearL, this.carRig.root.quaternion, skidAlpha, skidLen);
+              this.spawnSkidMark(rearR, this.carRig.root.quaternion, skidAlpha, skidLen);
+            }
+          }
+        }
+
+        // 2. Front-Wheel Heavy Threshold Braking Lock-Up Smoke
+        if (this.car.brake > 0.62 && speedKmhNow > 68) {
+          this.brakeSmokeTimer += dt;
+          if (this.brakeSmokeTimer >= 0.026) {
+            this.brakeSmokeTimer = 0;
+            this.carRig.root.updateMatrixWorld();
+            const frontL = new THREE.Vector3(0.95, 0.14, 1.56).applyMatrix4(this.carRig.root.matrixWorld);
+            const frontR = new THREE.Vector3(-0.95, 0.14, 1.56).applyMatrix4(this.carRig.root.matrixWorld);
+            const wake = forwardW.clone().multiplyScalar(-Math.min(12, Math.abs(this.car.speed) * 0.25));
+            const lockInt = THREE.MathUtils.clamp((speedKmhNow - 60) / 140, 0.35, 0.95);
+            this.spawnSmoke(frontL, lockInt, wake, 'brake');
+            this.spawnSmoke(frontR, lockInt, wake, 'brake');
+          }
+        }
+
+        // 3. Exhaust Backfire Vapor Puff on High-RPM Upshifts
+        if (this.car.shiftFlash > 0.68) {
+          this.carRig.root.updateMatrixWorld();
+          const exh = new THREE.Vector3(0, 0.52, -2.18).applyMatrix4(this.carRig.root.matrixWorld);
+          const wake = forwardW.clone().multiplyScalar(-12);
+          this.spawnSmoke(exh, 0.75, wake, 'exhaust');
         }
       }
 
@@ -1319,6 +1536,7 @@ export class T1RaceEngine {
     this.audio.setEngineActive(false);
     this.audio.setMusicEnabled(false);
     this.world?.dispose();
+    this.smokeTex.dispose();
     this.envDayTex.dispose();
     this.envNightTex.dispose();
     this.composer.dispose();

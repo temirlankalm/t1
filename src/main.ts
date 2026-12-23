@@ -36,7 +36,7 @@ import {
   renderContributionMatrix,
 } from './ui/renderers';
 
-const SETTINGS_KEY = 't1_settings_v3';
+const SETTINGS_KEY = 't1_settings_v4';
 
 function loadSettings(): GameSettings {
   const prefersReduced =
@@ -45,7 +45,7 @@ function loadSettings(): GameSettings {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const defaults: GameSettings = {
     sfxVolume: 0.78,
-    engineMode: 'voice',
+    engineMode: 'real',
     musicEnabled: false,
     nightMode: false,
     reducedMotion: prefersReduced,
@@ -863,6 +863,7 @@ class T1App {
       this.loadDriverAndOpenPrerace('temirlankalm');
     });
 
+    $('btn-landing-friend').addEventListener('click', () => this.openFriendModal());
     $('btn-landing-lb').addEventListener('click', () => this.openLeaderboardModal('global'));
 
     // Minimal Topbar Drawer
@@ -1007,9 +1008,10 @@ class T1App {
     // Settings
     document.querySelectorAll<HTMLButtonElement>('#set-engine-mode .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const mode = btn.dataset.engine as 'voice' | 'synth';
+        const mode = btn.dataset.engine as 'real' | 'voice' | 'synth';
         this.persistSetting({ engineMode: mode });
-        this.showToast(mode === 'voice' ? 'Engine: T1 Voice' : 'Engine: V10');
+        const label = mode === 'real' ? 'Real F1' : mode === 'voice' ? 'T1 Voice' : 'V10 Synth';
+        this.showToast(`Engine: ${label}`);
       });
     });
 
